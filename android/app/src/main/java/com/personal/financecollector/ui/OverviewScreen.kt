@@ -257,6 +257,14 @@ internal fun HeroCard(stats: Stats) {
                     )
                 }
             }
+            if (stats.totals.invested.signum() > 0) {
+                Text(
+                    "${rupeesWhole(stats.totals.invested)} invested; saved, not counted as spending",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onPrimary.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
     }
 }

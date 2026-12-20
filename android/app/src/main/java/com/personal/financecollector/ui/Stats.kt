@@ -44,7 +44,14 @@ enum class Period(val label: String) {
 
 data class Comparison(val from: LocalDate, val to: LocalDate, val label: String)
 
-data class Totals(val income: BigDecimal, val spend: BigDecimal, val count: Int) {
+/** [spend] and [income] leave out own transfers and investments; those are [invested] (put in) and [redeemed] (taken out). */
+data class Totals(
+    val income: BigDecimal,
+    val spend: BigDecimal,
+    val count: Int,
+    val invested: BigDecimal = BigDecimal.ZERO,
+    val redeemed: BigDecimal = BigDecimal.ZERO,
+) {
     val net: BigDecimal get() = income - spend
 }
 
@@ -80,21 +87,26 @@ object StatsCalculator {
     fun between(all: List<LedgerTxn>, from: LocalDate, to: LocalDate): List<LedgerTxn> =
         all.filter { !it.date.isBefore(from) && !it.date.isAfter(to) }
 
-    fun totals(list: List<LedgerTxn>): Totals = Totals(
+    fun totals(list: List<LedgerTxn>, investments: List<LedgerTxn> = emptyList()): Totals = Totals(
         income = list.filter { it.credit }.sumOf { it.amount },
         spend = list.filter { !it.credit }.sumOf { it.amount },
         count = list.size,
+        invested = investments.filter { !it.credit }.sumOf { it.amount },
+        redeemed = investments.filter { it.credit }.sumOf { it.amount },
     )
 
     fun compute(everything: List<LedgerTxn>, from: LocalDate, to: LocalDate, comparison: Comparison? = null): Stats {
         // Moving money between your own accounts is neither spending nor income.
         val all = everything.filter { !it.internalTransfer }
+        // Money put into investments is saved, not spent: it is shown on its own.
+        val ledger = all.filter { !it.investment }
+        val investments = all.filter { it.investment }
         val days = ChronoUnit.DAYS.between(from, to).toInt() + 1
-        val inRange = between(all, from, to)
+        val inRange = between(ledger, from, to)
         val against = comparison ?: Comparison(from.minusDays(days.toLong()), from.minusDays(1), "the previous $days days")
-        val previous = between(all, against.from, against.to)
-        val totals = totals(inRange)
-        val prevTotals = totals(previous)
+        val previous = between(ledger, against.from, against.to)
+        val totals = totals(inRange, between(investments, from, to))
+        val prevTotals = totals(previous, between(investments, against.from, against.to))
         val savings = if (totals.income.signum() > 0) {
             totals.net.multiply(BigDecimal(100)).divide(totals.income, 0, RoundingMode.HALF_UP).toInt()
         } else null
@@ -120,7 +132,7 @@ object StatsCalculator {
      * multiplied across the rest of it.
      */
     fun monthPace(everything: List<LedgerTxn>, today: LocalDate): MonthPace {
-        val all = everything.filter { !it.internalTransfer }
+        val all = everything.filter { !it.outOfTotals }
         val month = YearMonth.from(today)
         val spent = all.filter { !it.credit && YearMonth.from(it.date) == month }.sumOf { it.amount }
         val elapsed = today.dayOfMonth
@@ -161,7 +173,7 @@ object StatsCalculator {
 
     /** What has been spent per category in one month, for budgets. */
     fun categorySpend(everything: List<LedgerTxn>, month: YearMonth): Map<String, BigDecimal> =
-        categoryBuckets(everything.filter { !it.internalTransfer && !it.credit && YearMonth.from(it.date) == month }).associate { it.key to it.total }
+        categoryBuckets(everything.filter { !it.outOfTotals && !it.credit && YearMonth.from(it.date) == month }).associate { it.key to it.total }
 
     private fun highlights(
         label: String, totals: Totals, previous: Totals, savings: Int?, byCategory: List<Bucket>, debits: List<LedgerTxn>, days: Int,
@@ -185,6 +197,9 @@ object StatsCalculator {
         if (weekday != null && days >= 14) out += "You spend the most on ${weekday.fullName()}s."
         if (savings != null) {
             out += if (savings >= 0) "You kept $savings% of what came in." else "You spent ${-savings}% more than what came in."
+        }
+        if (totals.invested.signum() > 0) {
+            out += "You put ${rupeesWhole(totals.invested)} into investments; that is saving, not spending."
         }
         return out
     }

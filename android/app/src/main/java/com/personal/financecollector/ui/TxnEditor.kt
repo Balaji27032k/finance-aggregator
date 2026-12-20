@@ -125,6 +125,13 @@ fun TxnEditSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (shownCategory == Categories.INVESTMENTS) {
+                    Text(
+                        "Investments are saved, not spent: they are left out of your spending and income totals and shown as invested.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onManagePayees) { Text("Manage all payees") }
                     if (txn.edited) {

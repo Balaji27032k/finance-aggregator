@@ -128,6 +128,26 @@ class LedgerTest {
     }
 
     @Test
+    fun investmentsAreSavedNotSpent() {
+        val invest = ledger("9", false, "80000", "Post Office", "2026-11-02").copy(category = Categories.INVESTMENTS)
+        val list = listOf(
+            ledger("1", false, "300", "SWIGGY", "2026-11-11"),
+            ledger("3", true, "5000", "ACME", "2026-11-01"),
+            invest,
+        )
+        val month = StatsCalculator.compute(list, LocalDate.parse("2026-11-01"), LocalDate.parse("2026-11-12"))
+        assertEquals(BigDecimal("300"), month.totals.spend)
+        assertEquals(BigDecimal("5000"), month.totals.income)
+        assertEquals(BigDecimal("80000"), month.totals.invested)
+        assertEquals(BigDecimal("4700"), month.totals.net)
+        assertTrue(month.byCategory.none { it.key == Categories.INVESTMENTS })
+        assertTrue(month.highlights.any { it.contains("investments") })
+        // The monthly pace and budgets leave it out too.
+        assertEquals(BigDecimal("300"), StatsCalculator.monthPace(list, LocalDate.parse("2026-11-12")).spentSoFar)
+        assertTrue(StatsCalculator.categorySpend(list, java.time.YearMonth.of(2026, 11)).keys.none { it == Categories.INVESTMENTS })
+    }
+
+    @Test
     fun statsAddUpAndCompareWithThePreviousPeriod() {
         val today = LocalDate.parse("2026-11-12")
         val list = listOf(

@@ -60,6 +60,12 @@ data class LedgerTxn(
     val categoryParts: List<Pair<String, BigDecimal>>
         get() = if (splits.isNotEmpty()) splits.map { it.category to it.amount } else listOf(category to amount)
 
+    /** Money put into investments is saved, not spent: it is reported on its own and left out of spending and income totals. */
+    val investment: Boolean get() = category == Categories.INVESTMENTS
+
+    /** Left out of spending and income totals: own transfers and investments. */
+    val outOfTotals: Boolean get() = internalTransfer || investment
+
     val title: String get() = counterparty?.let(::prettyName) ?: paymentMode?.let { "$it ${if (credit) "credit" else "payment"}" } ?: if (credit) "Money received" else "Money sent"
 }
 
@@ -229,6 +235,7 @@ object LedgerBuilder {
 /** Display-only labels based on the payee and note as received; nothing is renamed or stored. */
 object Categories {
     const val OTHER = "Other"
+    const val INVESTMENTS = "Investments"
     const val OWN_TRANSFER = "Own transfer"
     const val P2P = "P2P transfer"
 

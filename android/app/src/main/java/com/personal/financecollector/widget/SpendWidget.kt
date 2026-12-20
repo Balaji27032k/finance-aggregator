@@ -34,7 +34,7 @@ object SpendWidget {
 
     fun numbers(ledger: List<LedgerTxn>, budget: Long?, today: LocalDate = LocalDate.now(LedgerBuilder.IST)): WidgetNumbers {
         val pace = StatsCalculator.monthPace(ledger, today)
-        val spentToday = ledger.filter { !it.credit && !it.internalTransfer && it.date == today }.sumOf { it.amount }
+        val spentToday = ledger.filter { !it.credit && !it.outOfTotals && it.date == today }.sumOf { it.amount }
         return WidgetNumbers(pace.spentSoFar, spentToday, pace.projected, budget, pace.daysElapsed, pace.daysInMonth)
     }
 

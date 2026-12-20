@@ -268,7 +268,11 @@ fun TxnDetailSheet(
             Text(txn.title, style = MaterialTheme.typography.titleMedium)
             txn.label?.let { Text("“$it”", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary) }
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Detail("Category", txn.category + if (txn.internalTransfer) " (not counted in spending)" else "")
+                Detail("Category", txn.category + when {
+                    txn.internalTransfer -> " (not counted in spending)"
+                    txn.investment -> " (saved, not counted in spending)"
+                    else -> ""
+                })
                 txn.splits.forEach { Detail("  " + (it.name ?: it.category), EventPresenter.rupees(it.amount) + if (it.name != null) " (${it.category})" else "") }
                 Detail("Date", txn.date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)))
                 if (txn.timeKnown) Detail("Received", Instant.ofEpochMilli(txn.timeMs).atZone(LedgerBuilder.IST).format(timeFormat))
