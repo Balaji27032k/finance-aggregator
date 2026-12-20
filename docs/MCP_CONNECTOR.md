@@ -72,6 +72,7 @@ Client support changes often; check each product's current MCP documentation.
 - **Claude (web and desktop)**: Settings > Connectors > Add custom connector, enter `https://<service>.onrender.com/mcp`, then sign in on the page that opens.
 - **ChatGPT**: add a custom MCP connector (developer mode) with the same URL and choose OAuth.
 - **Claude Code**: `claude mcp add --transport http finance https://<service>.onrender.com/mcp --header "Authorization: Bearer <token>"`
+- **Gemini (app, with a client ID and secret)**: Gemini does not register itself, so it asks for an OAuth client ID and secret. Set `OAUTH_CLIENT_ID` (any name) and `OAUTH_CLIENT_SECRET` (24+ random characters) in `.env` and in Render, and redeploy. In Gemini enter the server URL `https://<service>.onrender.com/mcp`, that client ID and secret, then sign in on the page that opens. `OAUTH_REDIRECT_URIS` is optional: it is a comma-separated list of the addresses Gemini shows under "Copy redirect URI". When empty, any `https://*.google.com` address is accepted. The secret is checked on every token and refresh request. Gemini may skip PKCE; that is allowed for this one client only, because the secret proves who is asking. Changing `MCP_ACCESS_TOKEN` still revokes everything.
 - **Gemini CLI**: in `~/.gemini/settings.json` add
   ```json
   { "mcpServers": { "finance": { "httpUrl": "https://<service>.onrender.com/mcp", "headers": { "Authorization": "Bearer <token>" } } } }

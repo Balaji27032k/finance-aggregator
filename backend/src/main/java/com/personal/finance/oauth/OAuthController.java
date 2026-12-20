@@ -107,6 +107,9 @@ public class OAuthController {
         out.putArray("grant_types_supported").add("authorization_code").add("refresh_token");
         out.putArray("code_challenge_methods_supported").add("S256");
         out.putArray("token_endpoint_auth_methods_supported").add("none");
+        if (staticClientOffered()) {
+            ((ArrayNode) out.get("token_endpoint_auth_methods_supported")).add("client_secret_post").add("client_secret_basic");
+        }
         out.putArray("scopes_supported").add(SCOPE_READ).add(SCOPE_WRITE);
         out.put("authorization_response_iss_parameter_supported", true);
         return json(HttpStatus.OK, out);
@@ -223,34 +226,95 @@ public class OAuthController {
 
     private AuthRequest parse(Map<String, String> p, String base) {
         String clientId = p.get("client_id");
-        JsonNode client = tokens.verify(clientId, OAuthTokens.CLIENT);
-        if (client == null) {
-            throw new PageError("This application is not registered with the server. Remove the connector and add it again.");
-        }
         String redirect = p.get("redirect_uri");
-        boolean registered = false;
-        JsonNode uris = client.get("uris");
-        if (redirect != null && uris != null && uris.isArray()) {
-            for (JsonNode u : uris) {
-                registered |= u.isString() && u.asString().equals(redirect);
+        String clientName;
+        boolean preRegistered = isStaticClient(clientId);
+        if (preRegistered) {
+            if (!staticRedirectAllowed(redirect)) {
+                log.warn("oauth authorize: redirect address not allowed for the pre-registered client: {}", redirect == null ? null : describe(redirect));
+                throw new PageError("The return address is not allowed for this client. Set OAUTH_REDIRECT_URIS to the address the app shows under \"Copy redirect URI\".");
             }
-        }
-        if (!registered) {
-            throw new PageError("The return address does not match the one this application registered.");
+            clientName = "Your chatbot app (" + describe(redirect).replaceAll(" \\(.*", "") + ")";
+        } else {
+            JsonNode client = tokens.verify(clientId, OAuthTokens.CLIENT);
+            if (client == null) {
+                throw new PageError("This application is not registered with the server. Remove the connector and add it again.");
+            }
+            boolean registered = false;
+            JsonNode uris = client.get("uris");
+            if (redirect != null && uris != null && uris.isArray()) {
+                for (JsonNode u : uris) {
+                    registered |= u.isString() && u.asString().equals(redirect);
+                }
+            }
+            if (!registered) {
+                throw new PageError("The return address does not match the one this application registered.");
+            }
+            clientName = OAuthTokens.text(client, "name");
         }
         String state = p.get("state");
         if (!"code".equals(p.get("response_type"))) {
             throw new RedirectError(redirect, state, "unsupported_response_type", "Only response_type=code is supported");
         }
         String challenge = p.get("code_challenge");
-        if (challenge == null || !challenge.matches("[A-Za-z0-9_-]{43}") || !"S256".equals(p.get("code_challenge_method"))) {
+        if (preRegistered && (challenge == null || challenge.isBlank())) {
+            challenge = "";
+        } else if (challenge == null || !challenge.matches("[A-Za-z0-9_-]{43}") || !"S256".equals(p.get("code_challenge_method"))) {
             throw new RedirectError(redirect, state, "invalid_request", "PKCE with code_challenge_method=S256 is required");
         }
         String resource = p.get("resource");
         if (resource != null && !resource.isBlank() && !resource.equals(base) && !resource.equals(base + "/mcp")) {
             throw new RedirectError(redirect, state, "invalid_target", "Unknown resource");
         }
-        return new AuthRequest(clientId, OAuthTokens.text(client, "name"), redirect, challenge, state, p.get("scope"), resource);
+        return new AuthRequest(clientId, clientName, redirect, challenge, state, p.get("scope"), resource);
+    }
+
+    // ---------------------------------------------------------------- pre-registered client (client ID and secret)
+
+    private boolean staticClientOffered() {
+        return properties.mcp() != null && properties.mcp().staticClientConfigured();
+    }
+
+    private static boolean sameText(String a, String b) {
+        return a != null && b != null
+                && MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private boolean isStaticClient(String clientId) {
+        return staticClientOffered() && sameText(clientId, properties.mcp().oauthClientId());
+    }
+
+    private boolean staticRedirectAllowed(String redirect) {
+        if (redirect == null || !acceptableRedirect(redirect)) {
+            return false;
+        }
+        List<String> configured = properties.mcp().staticRedirects();
+        if (!configured.isEmpty()) {
+            return configured.contains(redirect);
+        }
+        URI u = URI.create(redirect);
+        String host = u.getHost().toLowerCase(java.util.Locale.ROOT);
+        return "https".equalsIgnoreCase(u.getScheme()) && (host.equals("google.com") || host.endsWith(".google.com"));
+    }
+
+    /** Client ID and secret from the form body or an HTTP Basic header. */
+    private static String[] clientCredentials(Map<String, String> form, HttpServletRequest request) {
+        String id = form.get("client_id");
+        String secret = form.get("client_secret");
+        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (header != null && header.regionMatches(true, 0, "Basic ", 0, 6)) {
+            try {
+                String decoded = new String(Base64.getDecoder().decode(header.substring(6).trim()), StandardCharsets.UTF_8);
+                int colon = decoded.indexOf(':');
+                if (colon > 0) {
+                    id = java.net.URLDecoder.decode(decoded.substring(0, colon), StandardCharsets.UTF_8);
+                    secret = java.net.URLDecoder.decode(decoded.substring(colon + 1), StandardCharsets.UTF_8);
+                }
+            } catch (IllegalArgumentException ignored) {
+                // a malformed header is treated as no credentials
+            }
+        }
+        return new String[] {id, secret};
     }
 
     @GetMapping("/oauth/authorize")
@@ -386,18 +450,27 @@ public class OAuthController {
         }
         String grant = form.get("grant_type");
         if ("authorization_code".equals(grant)) {
-            return exchangeCode(form, publicUrl.base(request));
+            return exchangeCode(form, publicUrl.base(request), request);
         }
         if ("refresh_token".equals(grant)) {
-            return refresh(form);
+            return refresh(form, request);
         }
         return tokenError("unsupported_grant_type", "Use authorization_code or refresh_token");
     }
 
-    private ResponseEntity<String> exchangeCode(Map<String, String> form, String base) {
-        String clientId = form.get("client_id");
-        if (tokens.verify(clientId, OAuthTokens.CLIENT) == null) {
-            return tokenError("invalid_client", "Unknown client");
+    /** The pre-registered client must prove itself with its secret; registered public clients rely on PKCE. */
+    private boolean clientAccepted(String clientId, String secret) {
+        if (isStaticClient(clientId)) {
+            return sameText(secret, properties.mcp().oauthClientSecret());
+        }
+        return tokens.verify(clientId, OAuthTokens.CLIENT) != null;
+    }
+
+    private ResponseEntity<String> exchangeCode(Map<String, String> form, String base, HttpServletRequest request) {
+        String[] credentials = clientCredentials(form, request);
+        String clientId = credentials[0];
+        if (!clientAccepted(clientId, credentials[1])) {
+            return tokenError("invalid_client", "Unknown client or wrong secret");
         }
         JsonNode code = tokens.verify(form.get("code"), OAuthTokens.CODE);
         if (code == null || !OAuthTokens.fingerprint(clientId).equals(OAuthTokens.text(code, "cid"))
@@ -405,7 +478,9 @@ public class OAuthController {
                 || !(base + "/mcp").equals(OAuthTokens.text(code, "aud"))) {
             return tokenError("invalid_grant", "The code is invalid or expired");
         }
-        if (!pkceMatches(form.get("code_verifier"), OAuthTokens.text(code, "cc"))) {
+        String challenge = OAuthTokens.text(code, "cc");
+        boolean pkceSkipped = challenge != null && challenge.isEmpty() && isStaticClient(clientId);
+        if (!pkceSkipped && !pkceMatches(form.get("code_verifier"), challenge)) {
             return tokenError("invalid_grant", "PKCE verification failed");
         }
         if (!markUsed(code)) {
@@ -414,8 +489,12 @@ public class OAuthController {
         return issueTokens(clientId, code.path("w").asBoolean(false), base + "/mcp", code.path("uid").asLong(UserService.OWNER_ID));
     }
 
-    private ResponseEntity<String> refresh(Map<String, String> form) {
-        String clientId = form.get("client_id");
+    private ResponseEntity<String> refresh(Map<String, String> form, HttpServletRequest request) {
+        String[] credentials = clientCredentials(form, request);
+        String clientId = credentials[0];
+        if (isStaticClient(clientId) && !clientAccepted(clientId, credentials[1])) {
+            return tokenError("invalid_client", "Unknown client or wrong secret");
+        }
         JsonNode refresh = tokens.verify(form.get("refresh_token"), OAuthTokens.REFRESH);
         if (refresh == null || clientId == null || !OAuthTokens.fingerprint(clientId).equals(OAuthTokens.text(refresh, "cid"))) {
             return tokenError("invalid_grant", "The refresh token is invalid or expired");

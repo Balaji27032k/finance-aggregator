@@ -32,3 +32,8 @@ app:
     writes-enabled: ${MCP_WRITES_ENABLED:true}
     # Public https address of this server, used in OAuth metadata. Render sets RENDER_EXTERNAL_URL itself.
     public-url: ${PUBLIC_BASE_URL:${RENDER_EXTERNAL_URL:}}
+    # Optional pre-registered OAuth client for apps (Gemini) that ask for a client ID and secret. The secret needs 24+ characters.
+    # Redirect URIs: comma separated, as shown by the app's "Copy redirect URI"; empty allows any https google.com address.
+    oauth-client-id: ${OAUTH_CLIENT_ID:}
+    oauth-client-secret: ${OAUTH_CLIENT_SECRET:}
+    oauth-redirect-uris: ${OAUTH_REDIRECT_URIS:}
