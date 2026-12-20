@@ -9,7 +9,20 @@ import org.springframework.validation.annotation.Validated;
 
 @Validated
 @ConfigurationProperties(prefix = "app")
-public record AppProperties(@Valid Security security, @Valid RateLimit rateLimit, Admin admin) {
+public record AppProperties(@Valid Security security, @Valid RateLimit rateLimit, Admin admin, Mcp mcp) {
+
+    /** Connector for AI chatbots (/mcp). Disabled unless the access token is at least 32 characters. */
+    public record Mcp(String accessToken, Boolean writesEnabled) {
+        public static final int MIN_TOKEN_LENGTH = 32;
+
+        public boolean enabled() {
+            return accessToken != null && accessToken.length() >= MIN_TOKEN_LENGTH;
+        }
+
+        public boolean writes() {
+            return writesEnabled == null || writesEnabled;
+        }
+    }
 
     /** Dashboard login. Without a password hash the dashboard login stays disabled. */
     public record Admin(String username, String passwordHash) {

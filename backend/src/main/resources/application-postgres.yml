@@ -25,3 +25,8 @@ app:
   admin:
     username: ${ADMIN_USERNAME:admin}
     password-hash: ${ADMIN_PASSWORD_HASH:}
+  mcp:
+    # Bearer token the AI chatbots present to /mcp (32+ characters). Empty keeps the connector switched off.
+    access-token: ${MCP_ACCESS_TOKEN:}
+    # false leaves only the read-only tools.
+    writes-enabled: ${MCP_WRITES_ENABLED:true}

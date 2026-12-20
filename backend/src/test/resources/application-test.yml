@@ -11,3 +11,5 @@ app:
   rate-limit:
     anonymous-per-minute: 1000
     device-per-minute: 1000
+  mcp:
+    access-token: test-mcp-access-token-0123456789abcdef

@@ -34,15 +34,17 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/api/");
+        return !(request.getRequestURI().startsWith("/api/") || McpTokenFilter.PATH.equals(request.getRequestURI()));
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean device = auth != null && (auth.getPrincipal() instanceof DevicePrincipal || auth.getPrincipal() instanceof AdminPrincipal);
+        boolean device = auth != null && (auth.getPrincipal() instanceof DevicePrincipal || auth.getPrincipal() instanceof AdminPrincipal
+                || auth.getPrincipal() instanceof McpPrincipal);
         String key = auth != null && auth.getPrincipal() instanceof DevicePrincipal d ? "device:" + d.deviceId()
+                : auth != null && auth.getPrincipal() instanceof McpPrincipal ? "mcp"
                 : device ? "admin" : "ip:" + request.getRemoteAddr();
         int limit = device ? deviceLimit : anonymousLimit;
 

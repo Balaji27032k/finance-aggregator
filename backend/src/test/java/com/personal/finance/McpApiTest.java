@@ -1,0 +1,137 @@
+package com.personal.finance;
+
+import static com.personal.finance.TestSupport.event;
+import static com.personal.finance.TestSupport.ingest;
+import static com.personal.finance.TestSupport.register;
+import static com.personal.finance.TestSupport.uniqueSourceId;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.personal.finance.TestSupport.Device;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+class McpApiTest extends AdminTestBase {
+
+    private static final String TOKEN = "Bearer test-mcp-access-token-0123456789abcdef";
+    private static final String RANGE = "\"from\":\"2026-10-01\",\"to\":\"2026-11-30\"";
+
+    @Autowired
+    JsonMapper json;
+
+    private String rpc(String method, String params) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":" + params + "}";
+    }
+
+    private JsonNode call(String tool, String arguments) throws Exception {
+        String body = mvc.perform(post("/mcp").header("Authorization", TOKEN).contentType(MediaType.APPLICATION_JSON)
+                        .content(rpc("tools/call", "{\"name\":\"" + tool + "\",\"arguments\":" + arguments + "}")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return json.readTree(body).get("result");
+    }
+
+    private JsonNode data(JsonNode result) {
+        assertThat(result.get("isError").asBoolean()).as(result.toString()).isFalse();
+        return json.readTree(result.get("content").get(0).get("text").asString());
+    }
+
+    @Test
+    void onlyTheConfiguredTokenGetsIn() throws Exception {
+        String ping = rpc("ping", "{}");
+        mvc.perform(post("/mcp").contentType(MediaType.APPLICATION_JSON).content(ping))
+                .andExpect(status().isUnauthorized()).andExpect(header().string("WWW-Authenticate", "Bearer"));
+        mvc.perform(post("/mcp").header("Authorization", "Bearer wrong-token-wrong-token-wrong-token-1")
+                        .contentType(MediaType.APPLICATION_JSON).content(ping))
+                .andExpect(status().isUnauthorized());
+        // A phone's own token must not open the chatbot door, and the admin cookie must not either.
+        Device device = register(mvc);
+        mvc.perform(post("/mcp").header("Authorization", device.bearer()).contentType(MediaType.APPLICATION_JSON).content(ping))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/mcp").cookie(signIn()).contentType(MediaType.APPLICATION_JSON).content(ping))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/mcp").header("Authorization", TOKEN).contentType(MediaType.APPLICATION_JSON).content(ping))
+                .andExpect(status().isOk());
+        // The connector token opens nothing else.
+        mvc.perform(get("/api/admin/summary").header("Authorization", TOKEN)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/transactions").header("Authorization", TOKEN)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void handshakeListsTheTools() throws Exception {
+        mvc.perform(post("/mcp").header("Authorization", TOKEN).contentType(MediaType.APPLICATION_JSON)
+                        .content(rpc("initialize", "{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.protocolVersion").value("2025-03-26"))
+                .andExpect(jsonPath("$.result.capabilities.tools").exists())
+                .andExpect(jsonPath("$.result.serverInfo.name").value("finance-aggregator"));
+        mvc.perform(post("/mcp").header("Authorization", TOKEN).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"))
+                .andExpect(status().isAccepted());
+        mvc.perform(post("/mcp").header("Authorization", TOKEN).contentType(MediaType.APPLICATION_JSON).content(rpc("tools/list", "{}")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.tools[?(@.name=='search_transactions')].annotations.readOnlyHint").value(true))
+                .andExpect(jsonPath("$.result.tools[?(@.name=='label_transaction')]").isNotEmpty());
+        mvc.perform(post("/mcp").header("Authorization", TOKEN).contentType(MediaType.APPLICATION_JSON).content(rpc("nope", "{}")))
+                .andExpect(jsonPath("$.error.code").value(-32601));
+        mvc.perform(post("/mcp").header("Authorization", TOKEN).contentType(MediaType.APPLICATION_JSON).content("{not json"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value(-32700));
+    }
+
+    @Test
+    void aChatbotCanFindAndCorrectATransaction() throws Exception {
+        Device device = register(mvc);
+        mvc.perform(ingest(device, event("mcp-1", uniqueSourceId(), "300.00", "ZZ Mcp Cafe"))).andExpect(status().isOk());
+
+        JsonNode found = data(call("search_transactions", "{" + RANGE + ",\"query\":\"zz mcp\"}"));
+        assertThat(found.get("total").asInt()).isEqualTo(1);
+        long groupId = found.get("items").get(0).get("groupId").asLong();
+        assertThat(found.get("items").get(0).get("category").asString()).isEqualTo("Food & drinks");
+
+        JsonNode labelled = data(call("label_transaction", "{\"groupId\":" + groupId + ",\"category\":\"Groceries\",\"label\":\"milk run\"}"));
+        assertThat(labelled.get("transaction").get("category").asString()).isEqualTo("Groceries");
+        assertThat(labelled.get("transaction").get("label").asString()).isEqualTo("milk run");
+
+        // Leaving a field out keeps it; an empty string clears it.
+        JsonNode kept = data(call("label_transaction", "{\"groupId\":" + groupId + ",\"label\":\"\"}"));
+        assertThat(kept.get("transaction").get("category").asString()).isEqualTo("Groceries");
+        assertThat(kept.get("transaction").get("label").isNull()).isTrue();
+
+        JsonNode split = data(call("split_transaction", "{\"groupId\":" + groupId
+                + ",\"splits\":[{\"category\":\"Zzcuppa\",\"amount\":100.00},{\"category\":\"Zzbiscuits\",\"name\":\"Rusk\",\"amount\":200.00}]}"));
+        assertThat(split.get("transaction").get("splits").size()).isEqualTo(2);
+
+        JsonNode spend = data(call("spend_on", "{\"term\":\"zzbiscuits\"," + RANGE + "}"));
+        assertThat(spend.get("total").decimalValue()).isEqualByComparingTo("200");
+
+        JsonNode wrongSum = call("split_transaction", "{\"groupId\":" + groupId
+                + ",\"splits\":[{\"category\":\"A\",\"amount\":100.00},{\"category\":\"B\",\"amount\":100.00}]}");
+        assertThat(wrongSum.get("isError").asBoolean()).isTrue();
+        assertThat(wrongSum.get("content").get(0).get("text").asString()).contains("add up");
+
+        JsonNode cleared = data(call("split_transaction", "{\"groupId\":" + groupId + ",\"splits\":[]}"));
+        assertThat(cleared.get("transaction").get("splits").size()).isZero();
+
+        JsonNode missing = call("label_transaction", "{\"groupId\":999999999,\"category\":\"Other\"}");
+        assertThat(missing.get("isError").asBoolean()).isTrue();
+
+        assertThat(data(call("list_categories", "{}")).get("builtIn").toString()).contains("Groceries");
+        assertThat(data(call("get_summary", "{" + RANGE + "}")).get("totals")).isNotNull();
+        assertThat(data(call("get_data_health", "{}")).get("transactions")).isNotNull();
+    }
+
+    @Test
+    void badArgumentsComeBackAsToolErrorsTheModelCanFix() throws Exception {
+        assertThat(call("search_transactions", "{\"from\":\"yesterday\"}").get("isError").asBoolean()).isTrue();
+        assertThat(call("search_transactions", "{\"from\":\"2026-11-30\",\"to\":\"2026-10-01\"}").get("isError").asBoolean()).isTrue();
+        mvc.perform(post("/mcp").header("Authorization", TOKEN).contentType(MediaType.APPLICATION_JSON)
+                        .content(rpc("tools/call", "{\"name\":\"no_such_tool\"}")))
+                .andExpect(jsonPath("$.error.code").value(-32602));
+    }
+}

@@ -44,6 +44,13 @@ public interface FinancialTransactionRepository extends JpaRepository<FinancialT
     int applyLabel(@Param("deviceId") Long deviceId, @Param("localId") String localId,
                    @Param("category") String category, @Param("label") String label, @Param("splits") String splits);
 
+    /** Sets the user's category, description and split on every row of one real transaction (a merged group). */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update FinancialTransaction t set t.userCategory = :category, t.userLabel = :label, t.userSplits = :splits "
+            + "where t.groupId = :groupId")
+    int applyLabelToGroup(@Param("groupId") Long groupId, @Param("category") String category,
+                          @Param("label") String label, @Param("splits") String splits);
+
     @Query("select t.sourceType, count(t), max(t.eventTimestamp) from FinancialTransaction t group by t.sourceType")
     List<Object[]> countBySource();
 

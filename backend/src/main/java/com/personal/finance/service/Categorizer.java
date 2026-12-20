@@ -30,6 +30,14 @@ public final class Categorizer {
     private Categorizer() {
     }
 
+    /** Every category the automatic rules can produce, plus the one the user can set by hand. */
+    public static java.util.List<String> knownCategories() {
+        java.util.List<String> all = new java.util.ArrayList<>(RULES.keySet());
+        all.addAll(java.util.List.of("Salary", "Cash withdrawal", "Cash deposit", "Interest", "P2P transfer", "Money received", "Other",
+                "Own transfer"));
+        return java.util.List.copyOf(all);
+    }
+
     private static Pattern p(String regex) {
         return Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
     }
