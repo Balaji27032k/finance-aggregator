@@ -65,4 +65,7 @@ public interface FinancialTransactionRepository extends JpaRepository<FinancialT
 
     @Query("select min(t.eventTimestamp) from FinancialTransaction t")
     Instant earliestEvent();
+
+    @Query("select min(t.transactionDate) from FinancialTransaction t")
+    java.time.LocalDate earliestTransactionDate();
 }

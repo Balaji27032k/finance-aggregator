@@ -7,7 +7,8 @@ The backend serves a [Model Context Protocol](https://modelcontextprotocol.io) e
 | Tool | Kind | What it does |
 |---|---|---|
 | `get_summary` | read | Totals, top payees, category/mode/bank breakdowns, recurring payments, balances, projection for a date range |
-| `search_transactions` | read | Filter by date, direction, category, source, free text, amount; paged; each item has a `groupId` |
+| `search_transactions` | read | Filter by date, direction, category, source, free text, amount; paged (max 100 per call); each item has a `groupId` |
+| `export_transactions` | read | The complete history, oldest first, as compact rows in pages of up to 500; splits long date ranges itself; continue with `nextCursor` until `done` |
 | `spend_on` | read | How much went on one thing ("tea"), counting only the matching share of split payments |
 | `list_categories` | read | Built-in and in-use category names |
 | `get_data_health` | read | Counts and latest timestamps per source and bank |
@@ -17,6 +18,8 @@ The backend serves a [Model Context Protocol](https://modelcontextprotocol.io) e
 | `split_transaction` | write | Split one payment across 2-6 categories (must add up to the amount) |
 
 Set `MCP_WRITES_ENABLED=false` to remove the two write tools.
+
+**Export details.** `export_transactions` defaults to the earliest stored transaction through today, and returns `columns`, `rows`, `total`, `totalDebit` and `totalCredit` on every page. Pages are capped at 500 rows or about 100,000 characters, whichever comes first. The cursor carries the filters, so later calls need only `cursor`. Pages are position-based, so if data is imported while an export is in progress (for example a statement with old dates), start the export again for a consistent copy. The backend loads at most 10,000 transactions per date window, so once the history grows well beyond that, export in narrower `from`/`to` ranges.
 
 ## Security model
 - `/mcp` accepts only `Authorization: Bearer ...` with either the static `MCP_ACCESS_TOKEN` or an OAuth access token issued by this server (see "OAuth sign-in" below). These are separate from the admin login and from phone tokens; none of those open `/mcp`, and these tokens open nothing else.

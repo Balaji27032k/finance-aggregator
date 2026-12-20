@@ -35,6 +35,7 @@ public class AdminDataController {
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final int MAX_GROUPS = 10_000;
     private static final int MAX_RANGE_DAYS = 800;
+    private static final int LATE_ARRIVAL_DAYS = 3650;
 
     private final AnalyticsService analytics;
     private final TransactionQueryService transactions;
@@ -82,22 +83,11 @@ public class AdminDataController {
         validate(start, end);
         int pageSize = Math.max(1, Math.min(size, 200));
 
-        List<TransactionView> inRange = transactions.list(
-                start.minusDays(1).atStartOfDay(IST).toInstant(), end.plusDays(2).atStartOfDay(IST).toInstant(), MAX_GROUPS)
-                .stream().filter(v -> within(v, start, end)).toList();
+        List<TransactionView> inRange = loadRange(start, end);
         TreeSet<String> categories = new TreeSet<>();
         inRange.forEach(v -> v.partsByCategory().forEach(p -> categories.add(p.category())));
 
-        String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
-        List<TransactionView> filtered = inRange.stream()
-                .filter(v -> direction == null || v.direction() == direction)
-                .filter(v -> category == null || category.isBlank() || v.partsByCategory().stream().anyMatch(p -> category.equals(p.category())))
-                .filter(v -> source == null || source.isBlank() || v.sources().stream().anyMatch(s -> s.type().equalsIgnoreCase(source)))
-                .filter(v -> minAmount == null || v.amount().compareTo(minAmount) >= 0)
-                .filter(v -> maxAmount == null || v.amount().compareTo(maxAmount) <= 0)
-                .filter(v -> needle.isEmpty() || matches(v, needle))
-                .sorted(comparator(sort, order))
-                .toList();
+        List<TransactionView> filtered = applyFilters(inRange, direction, category, source, q, minAmount, maxAmount, sort, order);
 
         BigDecimal debit = filtered.stream().filter(v -> v.direction() == Direction.DEBIT).map(TransactionView::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -106,6 +96,40 @@ public class AdminDataController {
         int fromIndex = (int) Math.min((long) Math.max(page, 0) * pageSize, filtered.size());
         List<TransactionView> items = filtered.subList(fromIndex, Math.min(fromIndex + pageSize, filtered.size()));
         return new TransactionPage(filtered.size(), Math.max(page, 0), pageSize, debit, credit, List.copyOf(categories), items);
+    }
+
+    /**
+     * Every transaction dated in a range (at most 800 days) that passes the filters, in the requested order. Unlike the
+     * dashboard lists, rows whose message arrived long after the transaction date (statement imports) are included.
+     */
+    public List<TransactionView> filtered(LocalDate from, LocalDate to, Direction direction, String category, String source, String q,
+                                          BigDecimal minAmount, BigDecimal maxAmount, String sort, String order) {
+        validate(from, to);
+        return applyFilters(loadRange(from, to, LATE_ARRIVAL_DAYS), direction, category, source, q, minAmount, maxAmount, sort, order);
+    }
+
+    private List<TransactionView> loadRange(LocalDate start, LocalDate end) {
+        return loadRange(start, end, 0);
+    }
+
+    private List<TransactionView> loadRange(LocalDate start, LocalDate end, int lateArrivalDays) {
+        return transactions.list(
+                start.minusDays(1).atStartOfDay(IST).toInstant(), end.plusDays(2L + lateArrivalDays).atStartOfDay(IST).toInstant(), MAX_GROUPS)
+                .stream().filter(v -> within(v, start, end)).toList();
+    }
+
+    private static List<TransactionView> applyFilters(List<TransactionView> inRange, Direction direction, String category, String source,
+                                                      String q, BigDecimal minAmount, BigDecimal maxAmount, String sort, String order) {
+        String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+        return inRange.stream()
+                .filter(v -> direction == null || v.direction() == direction)
+                .filter(v -> category == null || category.isBlank() || v.partsByCategory().stream().anyMatch(p -> category.equals(p.category())))
+                .filter(v -> source == null || source.isBlank() || v.sources().stream().anyMatch(s -> s.type().equalsIgnoreCase(source)))
+                .filter(v -> minAmount == null || v.amount().compareTo(minAmount) >= 0)
+                .filter(v -> maxAmount == null || v.amount().compareTo(maxAmount) <= 0)
+                .filter(v -> needle.isEmpty() || matches(v, needle))
+                .sorted(comparator(sort, order))
+                .toList();
     }
 
     /** How much went on one thing, for example "tea": counts the matching share of split payments, not the whole payment. */
@@ -186,6 +210,8 @@ public class AdminDataController {
         Comparator<TransactionView> by = "amount".equals(sort)
                 ? Comparator.comparing(TransactionView::amount)
                 : Comparator.comparing(TransactionView::eventTimestamp);
+        // The id breaks ties so paging through the same list always gives the same order.
+        by = by.thenComparing(TransactionView::groupId);
         return "asc".equalsIgnoreCase(order) ? by : by.reversed();
     }
 }

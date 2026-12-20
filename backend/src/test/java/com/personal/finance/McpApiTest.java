@@ -128,6 +128,43 @@ class McpApiTest extends AdminTestBase {
     }
 
     @Test
+    void exportPagesThroughEverythingAcrossLongDateRanges() throws Exception {
+        Device device = register(mvc);
+        String[] names = {"ZZ Export One", "ZZ Export Two", "ZZ Export Three"};
+        String[] amounts = {"11.00", "12.00", "13.00"};
+        for (int i = 0; i < names.length; i++) {
+            mvc.perform(ingest(device, event("exp-" + i, uniqueSourceId(), amounts[i], names[i]))).andExpect(status().isOk());
+        }
+        // More than 800 days, so the server has to split it into windows itself.
+        String filters = "\"from\":\"2023-01-01\",\"to\":\"2026-12-31\",\"query\":\"zz export\",\"limit\":2";
+
+        JsonNode first = data(call("export_transactions", "{" + filters + "}"));
+        assertThat(first.get("total").asInt()).isEqualTo(3);
+        assertThat(first.get("rows").size()).isEqualTo(2);
+        assertThat(first.get("done").asBoolean()).isFalse();
+        assertThat(first.get("columns").toString()).contains("counterparty").contains("amount").contains("direction");
+        assertThat(first.get("totalDebit").decimalValue()).isEqualByComparingTo("36");
+
+        // Only the cursor is needed to continue; the filters travel inside it.
+        JsonNode second = data(call("export_transactions", "{\"cursor\":\"" + first.get("nextCursor").asString() + "\",\"limit\":2}"));
+        assertThat(second.get("rows").size()).isEqualTo(1);
+        assertThat(second.get("done").asBoolean()).isTrue();
+        assertThat(second.has("nextCursor")).isFalse();
+
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        first.get("rows").forEach(r -> ids.add(r.get(0).asLong()));
+        second.get("rows").forEach(r -> ids.add(r.get(0).asLong()));
+        assertThat(ids).hasSize(3);
+        assertThat(first.get("rows").get(0).get(5).asString()).startsWith("ZZ Export");
+
+        JsonNode badCursor = call("export_transactions", "{\"cursor\":\"not-a-cursor\"}");
+        assertThat(badCursor.get("isError").asBoolean()).isTrue();
+        // Defaults (earliest data to today) work without any arguments.
+        JsonNode defaults = data(call("export_transactions", "{\"limit\":1}"));
+        assertThat(defaults.get("returned").asInt()).as(defaults.toString()).isEqualTo(1);
+    }
+
+    @Test
     void badArgumentsComeBackAsToolErrorsTheModelCanFix() throws Exception {
         assertThat(call("search_transactions", "{\"from\":\"yesterday\"}").get("isError").asBoolean()).isTrue();
         assertThat(call("search_transactions", "{\"from\":\"2026-11-30\",\"to\":\"2026-10-01\"}").get("isError").asBoolean()).isTrue();
