@@ -30,8 +30,9 @@ public record Summary(
     public record Range(LocalDate from, LocalDate to, int days) {
     }
 
+    /** [spend] and [income] leave out own transfers and investments; those are shown as [invested] (put in) and [redeemed] (taken out). */
     public record Totals(BigDecimal income, BigDecimal spend, BigDecimal net, int count, BigDecimal avgDailySpend,
-                         BigDecimal largestExpense) {
+                         BigDecimal largestExpense, BigDecimal invested, BigDecimal redeemed) {
     }
 
     public record DayPoint(LocalDate date, BigDecimal income, BigDecimal spend) {

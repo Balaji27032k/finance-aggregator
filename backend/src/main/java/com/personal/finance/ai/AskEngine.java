@@ -9,6 +9,7 @@ import com.personal.finance.ai.AskDtos.Turn;
 import com.personal.finance.dto.Profile;
 import com.personal.finance.dto.TransactionView;
 import com.personal.finance.entity.Direction;
+import com.personal.finance.service.Categorizer;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -226,8 +227,12 @@ public final class AskEngine {
         LocalDate today = LocalDate.now(clock.withZone(IST));
         List<String> sent = new ArrayList<>();
         String question = Scrub.question(request.question(), 300);
-        List<TransactionView> usable = all.stream().filter(v -> !OWN_TRANSFER.equals(v.category())).toList();
-        List<Entry> entries = entries(usable.stream().filter(v -> v.direction() == Direction.DEBIT).toList());
+        List<TransactionView> notOwn = all.stream().filter(v -> !OWN_TRANSFER.equals(v.category())).toList();
+        // Investments are saved, not spent: they stay out of spending and income figures and are reported separately.
+        List<TransactionView> usable = notOwn.stream().filter(v -> !Categorizer.INVESTMENTS.equals(v.category())).toList();
+        List<TransactionView> investments = notOwn.stream().filter(v -> Categorizer.INVESTMENTS.equals(v.category())).toList();
+        // A named search ("how much to Groww") still finds investment payments.
+        List<Entry> entries = entries(notOwn.stream().filter(v -> v.direction() == Direction.DEBIT).toList());
         List<Vocab> vocab = vocabulary(entries, question);
 
         Plan plan = null;
@@ -242,9 +247,9 @@ public final class AskEngine {
 
         Outcome outcome = switch (plan.intent()) {
             case "spend_on" -> spendOn(plan, entries);
-            case "summary" -> summary(plan, usable);
+            case "summary" -> summary(plan, usable, investments);
             case "biggest" -> biggest(plan, usable);
-            case "advice", "coach" -> coaching(plan, usable, profile, rateDefaults, question, request.history());
+            case "advice", "coach" -> coaching(plan, usable, investments, profile, rateDefaults, question, request.history());
             default -> new Outcome(plan.clarify() != null ? plan.clarify()
                     : "I did not quite get that. Try \"how much did I spend on tea this month\" or \"what were my biggest expenses last month\".",
                     null, null, null, List.of(), List.of(), new HashMap<>());
@@ -601,8 +606,9 @@ public final class AskEngine {
         return new Outcome(text, exact, related, "Related", groups, items, facts);
     }
 
-    private Outcome summary(Plan plan, List<TransactionView> usable) {
+    private Outcome summary(Plan plan, List<TransactionView> usable, List<TransactionView> investments) {
         List<TransactionView> inRange = usable.stream().filter(v -> !dateOf(v).isBefore(plan.from()) && !dateOf(v).isAfter(plan.to())).toList();
+        BigDecimal invested = sum(investments.stream().filter(v -> within(v, plan.from(), plan.to())).toList(), Direction.DEBIT);
         BigDecimal spent = BigDecimal.ZERO;
         BigDecimal received = BigDecimal.ZERO;
         Map<String, BigDecimal> byCategory = new HashMap<>();
@@ -622,11 +628,13 @@ public final class AskEngine {
                 .map(e -> new Group(e.getKey(), e.getValue(), categoryCounts.get(e.getKey()))).toList();
         String text = inRange.isEmpty() ? "There is nothing recorded for " + plan.periodLabel() + " yet."
                 : "In " + plan.periodLabel() + " you spent " + rupees(spent) + " and received " + rupees(received) + "."
-                + (groups.isEmpty() ? "" : " " + Scrub.text(groups.get(0).name(), 40) + " was the biggest category at " + rupees(groups.get(0).total()) + ".");
+                + (groups.isEmpty() ? "" : " " + Scrub.text(groups.get(0).name(), 40) + " was the biggest category at " + rupees(groups.get(0).total()) + ".")
+                + (invested.signum() > 0 ? " You also put " + rupees(invested) + " into investments, which is not counted as spending." : "");
         Map<String, Object> facts = new LinkedHashMap<>();
         facts.put("intent", "summary");
         facts.put("spent", spent);
         facts.put("received", received);
+        facts.put("investedNotCountedAsSpending", invested);
         facts.put("topCategories", groups.stream().map(g -> Map.of("name", Scrub.text(g.name(), 40), "total", g.total())).toList());
         return new Outcome(text, null, null, "Top categories", groups, List.of(), facts);
     }
@@ -653,8 +661,9 @@ public final class AskEngine {
     }
 
     /** Whether the user is saving enough and where the money goes, from income and spending over the period and the one before it. */
-    private Outcome advice(Plan plan, List<TransactionView> usable) {
+    private Outcome advice(Plan plan, List<TransactionView> usable, List<TransactionView> investments) {
         List<TransactionView> now = usable.stream().filter(v -> within(v, plan.from(), plan.to())).toList();
+        BigDecimal invested = sum(investments.stream().filter(v -> within(v, plan.from(), plan.to())).toList(), Direction.DEBIT);
         long days = ChronoUnit.DAYS.between(plan.from(), plan.to()) + 1;
         LocalDate previousTo = plan.from().minusDays(1);
         LocalDate previousFrom = previousTo.minusDays(days - 1);
@@ -712,12 +721,16 @@ public final class AskEngine {
             text.append(" ").append(growing.name()).append(" is up ").append(growing.change()).append("% on the period before.");
         }
         text.append(" Income here is only what reached your accounts.");
+        if (invested.signum() > 0) {
+            text.append(" Another ").append(rupees(invested)).append(" went into investments, which counts as saving, not spending.");
+        }
 
         Map<String, Object> facts = new LinkedHashMap<>();
         facts.put("intent", "advice");
         facts.put("income", income);
         facts.put("spent", spent);
         facts.put("kept", kept);
+        facts.put("investedNotCountedAsSpending", invested);
         if (rate != null) {
             facts.put("savingsRatePercent", rate);
         }
@@ -743,9 +756,9 @@ public final class AskEngine {
     }
 
     /** Everything the coach works from: real income and spending, the profile and any calculations the plan asked for. */
-    private Outcome coaching(Plan plan, List<TransactionView> usable, Profile profile, Map<String, Double> rateDefaults, String question,
-                             List<Turn> history) {
-        Outcome base = advice(plan, usable);
+    private Outcome coaching(Plan plan, List<TransactionView> usable, List<TransactionView> investments, Profile profile,
+                             Map<String, Double> rateDefaults, String question, List<Turn> history) {
+        Outcome base = advice(plan, usable, investments);
         Map<String, Object> facts = base.facts();
         facts.put("intent", plan.intent());
         facts.put("question", question);

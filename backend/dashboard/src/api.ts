@@ -60,7 +60,7 @@ export interface SpendLookup {
   items: { transaction: Txn; matched: number }[];
 }
 
-export interface Totals { income: number; spend: number; net: number; count: number; avgDailySpend: number; largestExpense: number }
+export interface Totals { income: number; spend: number; net: number; count: number; avgDailySpend: number; largestExpense: number; invested: number; redeemed: number }
 export interface DayPoint { date: string; income: number; spend: number }
 export interface MonthPoint { month: string; income: number; spend: number }
 export interface Bucket { key: string; total: number; count: number }

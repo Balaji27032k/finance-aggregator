@@ -66,7 +66,7 @@ public class McpTools {
     private static final List<Tool> TOOLS = List.of(
             new Tool("get_summary", false, """
                     {"name":"get_summary","title":"Spending summary",
-                     "description":"Income, spend, net, savings rate, top payees, spend by category/mode/bank/weekday/hour, largest expenses, recurring payments, spikes, account balances and a month projection for a date range. Defaults to the last 30 days. Amounts are in INR. Daily points are omitted for ranges over 92 days.",
+                     "description":"Income, spend, net, savings rate, top payees, spend by category/mode/bank/weekday/hour, largest expenses, recurring payments, spikes, account balances and a month projection for a date range. Defaults to the last 30 days. Amounts are in INR. Own transfers and Investments are not counted as spend or income; totals.invested and totals.redeemed show investment money put in and taken out. Daily points are omitted for ranges over 92 days.",
                      "inputSchema":{"type":"object","properties":{"from":%1$s,"to":%1$s}},
                      "annotations":{"readOnlyHint":true,"openWorldHint":false}}""".formatted(DATE)),
             new Tool("search_transactions", false, """

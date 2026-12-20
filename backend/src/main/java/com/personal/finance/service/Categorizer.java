@@ -11,6 +11,11 @@ public final class Categorizer {
 
     private static final Map<String, Pattern> RULES = new LinkedHashMap<>();
 
+    /** Money moved to investments is saved, not spent; it is reported separately and left out of spending and income. */
+    public static final String INVESTMENTS = "Investments";
+    /** Moves between the person's own accounts are left out of spending and income. */
+    public static final String OWN_TRANSFER = "Own transfer";
+
     static {
         RULES.put("Investments", p("groww|zerodha|angel|indmoney|upstox|mutual fund|\\bsip\\b|\\bnse\\b|\\bbse\\b|axis mf|nippon"));
         RULES.put("Rent & housing", p("\\brent\\b|landlord|housing|apartment|society|maintenance|\\bpg\\b"));

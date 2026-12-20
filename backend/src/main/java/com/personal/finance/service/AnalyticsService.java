@@ -63,17 +63,20 @@ public class AnalyticsService {
         List<TransactionView> wide = transactions.list(
                 wideFrom.minusDays(1).atStartOfDay(IST).toInstant(), wideTo.plusDays(2).atStartOfDay(IST).toInstant(), MAX_GROUPS)
                 .stream().filter(v -> !OWN_TRANSFER.equals(v.category())).toList();
+        // Money put into investments is saved, not spent: it stays out of spending and income and is reported on its own.
+        List<TransactionView> ledger = wide.stream().filter(v -> !Categorizer.INVESTMENTS.equals(v.category())).toList();
+        List<TransactionView> investments = wide.stream().filter(v -> Categorizer.INVESTMENTS.equals(v.category())).toList();
 
-        List<TransactionView> inRange = between(wide, from, to);
-        List<TransactionView> before = between(wide, previousFrom, previousTo);
-        Totals totals = totals(inRange, days);
-        Totals previous = totals(before, days);
+        List<TransactionView> inRange = between(ledger, from, to);
+        List<TransactionView> before = between(ledger, previousFrom, previousTo);
+        Totals totals = totals(inRange, between(investments, from, to), days);
+        Totals previous = totals(before, between(investments, previousFrom, previousTo), days);
         BigDecimal savings = totals.income().signum() > 0
                 ? totals.net().multiply(BigDecimal.valueOf(100)).divide(totals.income(), 1, RoundingMode.HALF_UP) : null;
 
         List<DayPoint> daily = daily(inRange, from, to);
         return new Summary(new Range(from, to, days), new Range(previousFrom, previousTo, (int) ChronoUnit.DAYS.between(previousFrom, previousTo) + 1),
-                totals, previous, savings, daily, monthly(wide, today),
+                totals, previous, savings, daily, monthly(ledger, today),
                 payeeBuckets(inRange, Direction.DEBIT, TOP),
                 payeeBuckets(inRange, Direction.CREDIT, TOP),
                 categoryBuckets(inRange, 20),
@@ -82,7 +85,7 @@ public class AnalyticsService {
                 weekdays(inRange), hours(inRange),
                 inRange.stream().filter(v -> v.direction() == Direction.DEBIT)
                         .sorted(Comparator.comparing(TransactionView::amount).reversed()).limit(5).toList(),
-                recurring(wide, today), spikes(daily), balances(wide), projection(wide, today));
+                recurring(wide, today), spikes(daily), balances(wide), projection(ledger, today));
     }
 
     static LocalDate dateOf(TransactionView v) {
@@ -129,13 +132,14 @@ public class AnalyticsService {
         return list.stream().filter(v -> v.direction() == d).map(TransactionView::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    private static Totals totals(List<TransactionView> list, int days) {
+    private static Totals totals(List<TransactionView> list, List<TransactionView> investments, int days) {
         BigDecimal income = sum(list, Direction.CREDIT);
         BigDecimal spend = sum(list, Direction.DEBIT);
         BigDecimal largest = list.stream().filter(v -> v.direction() == Direction.DEBIT).map(TransactionView::amount)
                 .max(Comparator.naturalOrder()).orElse(BigDecimal.ZERO);
         return new Totals(income, spend, income.subtract(spend), list.size(),
-                spend.divide(BigDecimal.valueOf(Math.max(days, 1)), 2, RoundingMode.HALF_UP), largest);
+                spend.divide(BigDecimal.valueOf(Math.max(days, 1)), 2, RoundingMode.HALF_UP), largest,
+                sum(investments, Direction.DEBIT), sum(investments, Direction.CREDIT));
     }
 
     private static List<DayPoint> daily(List<TransactionView> list, LocalDate from, LocalDate to) {

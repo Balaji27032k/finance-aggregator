@@ -4,6 +4,7 @@ import static com.personal.finance.TestSupport.event;
 import static com.personal.finance.TestSupport.ingest;
 import static com.personal.finance.TestSupport.register;
 import static com.personal.finance.TestSupport.uniqueSourceId;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -13,6 +14,8 @@ import com.personal.finance.TestSupport.Device;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 class UserLabelTest extends AdminTestBase {
 
@@ -105,5 +108,32 @@ class UserLabelTest extends AdminTestBase {
         mvc.perform(post("/api/v1/transactions/labels").header("Authorization", device.bearer()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"labels\":[{\"localEventId\":\"x\",\"category\":\"" + "a".repeat(60) + "\",\"label\":null}]}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void moneyPutIntoInvestmentsIsSavedNotSpent() throws Exception {
+        Device device = register(mvc);
+        Cookie cookie = signIn();
+        JsonMapper json = JsonMapper.builder().build();
+        String url = "/api/admin/summary?from=2026-10-01&to=2026-11-30";
+
+        JsonNode before = json.readTree(mvc.perform(get(url).cookie(cookie)).andReturn().getResponse().getContentAsString()).get("totals");
+        mvc.perform(ingest(device, event("inv-1", uniqueSourceId(), "777.00", "ZZ Quiet Fund"))).andExpect(status().isOk());
+        JsonNode counted = json.readTree(mvc.perform(get(url).cookie(cookie)).andReturn().getResponse().getContentAsString()).get("totals");
+        assertThat(counted.get("spend").decimalValue().subtract(before.get("spend").decimalValue())).isEqualByComparingTo("777");
+
+        mvc.perform(post("/api/v1/transactions/labels").header("Authorization", device.bearer()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"labels\":[{\"localEventId\":\"inv-1\",\"category\":\"Investments\",\"label\":null}]}"))
+                .andExpect(status().isOk());
+        JsonNode summary = json.readTree(mvc.perform(get(url).cookie(cookie)).andReturn().getResponse().getContentAsString());
+        JsonNode after = summary.get("totals");
+        // The payment leaves spending and the "kept" figure, and is reported as invested instead.
+        assertThat(after.get("spend")).isEqualTo(before.get("spend"));
+        assertThat(after.get("net").decimalValue()).isEqualByComparingTo(before.get("net").decimalValue());
+        assertThat(after.get("invested").decimalValue().subtract(before.get("invested").decimalValue())).isEqualByComparingTo("777");
+        assertThat(summary.get("byCategory").toString()).doesNotContain("Investments");
+        // A search by name still finds it, and the Ask search can too.
+        mvc.perform(get("/api/admin/transactions?from=2026-10-01&to=2026-11-30&q=zz quiet").cookie(cookie))
+                .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].category").value("Investments"));
     }
 }

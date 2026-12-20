@@ -68,7 +68,7 @@ export default function Overview() {
         <div className="grid" style={{ opacity: summary.loading ? 0.6 : 1, transition: 'opacity 0.15s' }}>
           <div className="grid cols-4">
             <Card className="stat hero">
-              <div className="label" title="Everything that left your accounts in this period"><ArrowUpRight size={16} className="spend" /> Spent</div>
+              <div className="label" title="Everything you spent in this period. Own transfers and money put into investments are not counted."><ArrowUpRight size={16} className="spend" /> Spent</div>
               <div className="value num"><Money value={s.totals.spend} /></div>
               <div className="delta"><Delta value={pctChange(s.totals.spend, s.previous.spend)} goodWhenUp={false} /> vs {prev?.label ?? `the previous ${s.range.days} days`}</div>
             </Card>
@@ -78,9 +78,12 @@ export default function Overview() {
               <div className="delta"><Delta value={pctChange(s.totals.income, s.previous.income)} goodWhenUp /> vs {prev?.label ?? `the previous ${s.range.days} days`}</div>
             </Card>
             <Card className="stat">
-              <div className="label" title="Received minus spent"><PiggyBank size={16} /> Kept</div>
+              <div className="label" title="Received minus spent. Money put into investments is not spent, so it is part of what you kept."><PiggyBank size={16} /> Kept</div>
               <div className={`value num ${s.totals.net >= 0 ? 'income' : 'spend'}`}>{s.totals.net >= 0 ? '' : '-'}<Money value={Math.abs(s.totals.net)} /></div>
-              <div className="delta">{s.savingsRatePercent !== null ? `${s.savingsRatePercent}% of what came in` : 'No income in this period'}</div>
+              <div className="delta">
+                {s.savingsRatePercent !== null ? `${s.savingsRatePercent}% of what came in` : 'No income in this period'}
+                {s.totals.invested > 0 && ` · ${inr(s.totals.invested, true)} invested`}
+              </div>
             </Card>
             <Card className="stat">
               <div className="label" title="Spent divided by the number of days"><Gauge size={16} /> Average per day</div>
