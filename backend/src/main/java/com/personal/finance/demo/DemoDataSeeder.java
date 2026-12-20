@@ -62,7 +62,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         }
         int accepted = 0;
         for (int i = 0; i < events.size(); i += 40) {
-            accepted += (int) ingestion.ingestBatch(deviceId, events.subList(i, Math.min(i + 40, events.size()))).stream()
+            accepted += (int) ingestion.ingestBatch(com.personal.finance.service.UserService.OWNER_ID, deviceId, events.subList(i, Math.min(i + 40, events.size()))).stream()
                     .filter(r -> r.status().name().equals("ACCEPTED")).count();
         }
         log.info("Demo data ready: {} made-up messages loaded", accepted);

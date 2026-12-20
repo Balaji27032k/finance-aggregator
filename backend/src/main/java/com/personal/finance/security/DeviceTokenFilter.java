@@ -35,7 +35,7 @@ public class DeviceTokenFilter extends OncePerRequestFilter {
             if (!token.isEmpty() && token.length() <= MAX_TOKEN_LENGTH) {
                 devices.findByTokenHashAndRevokedAtIsNull(Hashing.sha256Hex(token)).ifPresent(device ->
                         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                                new DevicePrincipal(device.getId()), null, List.of(new SimpleGrantedAuthority("ROLE_DEVICE")))));
+                                new DevicePrincipal(device.getId(), device.getUserId()), null, List.of(new SimpleGrantedAuthority("ROLE_DEVICE")))));
             }
         }
         chain.doFilter(request, response);

@@ -34,10 +34,14 @@ public class SyncDevice {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    @Column(name = "user_id", nullable = false, updatable = false)
+    private Long userId;
+
     protected SyncDevice() {
     }
 
-    public SyncDevice(String name, String appVersion, String tokenHash, Instant createdAt) {
+    public SyncDevice(Long userId, String name, String appVersion, String tokenHash, Instant createdAt) {
+        this.userId = userId;
         this.name = name;
         this.appVersion = appVersion;
         this.tokenHash = tokenHash;
@@ -46,6 +50,10 @@ public class SyncDevice {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getUserId() {
+        return userId;
     }
 
     public String getName() {

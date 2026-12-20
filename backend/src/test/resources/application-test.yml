@@ -13,3 +13,7 @@ app:
     device-per-minute: 1000
   mcp:
     access-token: test-mcp-access-token-0123456789abcdef
+  admin:
+    # The owner. Every test context shares one in-memory database, so they must all write the same owner credentials.
+    username: admin
+    password-hash: "$2a$10$3f4byjcMCnw.zFnU3SPHZeKcQSe3CAmVW/3wejFqBEABbjwehJcxS"

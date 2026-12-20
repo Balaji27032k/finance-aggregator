@@ -1,7 +1,6 @@
 package com.personal.finance.service;
 
 import com.personal.finance.common.Hashing;
-import com.personal.finance.config.AppProperties;
 import com.personal.finance.dto.RegisterRequest;
 import com.personal.finance.dto.RegisterResponse;
 import com.personal.finance.entity.SyncDevice;
@@ -18,27 +17,28 @@ import org.springframework.transaction.annotation.Transactional;
 public class DeviceService {
 
     private final SyncDeviceRepository devices;
-    private final AppProperties properties;
+    private final UserService users;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
-    public DeviceService(SyncDeviceRepository devices, AppProperties properties, Clock clock) {
+    public DeviceService(SyncDeviceRepository devices, UserService users, Clock clock) {
         this.devices = devices;
-        this.properties = properties;
+        this.users = users;
         this.clock = clock;
     }
 
-    /** The raw token is returned once; only its SHA-256 is stored. */
+    /**
+     * The pairing code says whose phone this is: the owner's code from the server settings, or the code the owner gave to
+     * someone else. The raw token is returned once; only its SHA-256 is stored.
+     */
     @Transactional
     public RegisterResponse register(RegisterRequest request) {
-        if (!Hashing.secretsMatch(request.pairingCode(), properties.security().pairingCode())) {
-            throw new InvalidPairingCodeException();
-        }
+        Long userId = users.userForPairingCode(request.pairingCode()).orElseThrow(InvalidPairingCodeException::new);
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         SyncDevice device = devices.save(new SyncDevice(
-                request.deviceName(), request.appVersion(), Hashing.sha256Hex(token), clock.instant()));
+                userId, request.deviceName(), request.appVersion(), Hashing.sha256Hex(token), clock.instant()));
         return new RegisterResponse(device.getId(), token);
     }
 
@@ -52,5 +52,11 @@ public class DeviceService {
     @Transactional
     public void revoke(Long deviceId) {
         devices.revoke(deviceId, clock.instant());
+    }
+
+    /** Signs every phone of one person out, for example when they are disabled. */
+    @Transactional
+    public int revokeAllOf(Long userId) {
+        return devices.revokeAllOf(userId, clock.instant());
     }
 }

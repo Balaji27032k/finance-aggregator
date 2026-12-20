@@ -47,12 +47,12 @@ public class AnalyticsService {
         this.clock = clock;
     }
 
-    public Summary summary(LocalDate from, LocalDate to) {
-        return summary(from, to, null, null);
+    public Summary summary(long userId, LocalDate from, LocalDate to) {
+        return summary(userId, from, to, null, null);
     }
 
     /** The previous period defaults to the stretch just before the range; callers can pass another, such as the same days last month. */
-    public Summary summary(LocalDate from, LocalDate to, LocalDate previousFromParam, LocalDate previousToParam) {
+    public Summary summary(long userId, LocalDate from, LocalDate to, LocalDate previousFromParam, LocalDate previousToParam) {
         LocalDate today = LocalDate.now(clock.withZone(IST));
         int days = (int) ChronoUnit.DAYS.between(from, to) + 1;
         boolean custom = previousFromParam != null && previousToParam != null && !previousToParam.isBefore(previousFromParam);
@@ -60,7 +60,7 @@ public class AnalyticsService {
         LocalDate previousTo = custom ? previousToParam : from.minusDays(1);
         LocalDate wideFrom = earliest(previousFrom, today.minusMonths(12).withDayOfMonth(1));
         LocalDate wideTo = later(to, today);
-        List<TransactionView> wide = transactions.list(
+        List<TransactionView> wide = transactions.list(userId,
                 wideFrom.minusDays(1).atStartOfDay(IST).toInstant(), wideTo.plusDays(2).atStartOfDay(IST).toInstant(), MAX_GROUPS)
                 .stream().filter(v -> !OWN_TRANSFER.equals(v.category())).toList();
         // Money put into investments is saved, not spent: it stays out of spending and income and is reported on its own.

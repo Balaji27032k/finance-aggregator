@@ -50,8 +50,9 @@ Apps that cannot paste a token use OAuth 2.1 with PKCE, served by this backend:
 - **You approve every connection.** The page shows the app's name and where you will be sent back; nothing is granted without your dashboard password (5 attempts per minute per IP).
 - **Read-only or read and write** is chosen per connection with the tick box. A read-only connection does not even see `label_transaction` or `split_transaction`.
 - **Tokens are signed, not stored**, so a Render restart does not sign you out. Access tokens last 1 hour, refresh tokens 30 days, authorization codes 5 minutes and work once.
-- **To disconnect everything**, change `MCP_ACCESS_TOKEN` (it derives the signing key) and redeploy. Every OAuth grant and the static token stop working.
-- It needs the dashboard login (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`) to be configured; otherwise OAuth stays off and only the static token works.
+- **To disconnect everything**, change `MCP_ACCESS_TOKEN` (it derives the signing key) and redeploy. Every OAuth grant and the static token stop working. Disabling a person on the People page stops that person's grants only.
+- **Each person signs in with their own dashboard login**, and the chatbot then sees only that person's data. The static `MCP_ACCESS_TOKEN` always means the owner (the account set by `ADMIN_USERNAME`). OAuth grants issued before multi-user support also stay with the owner.
+- It needs the owner's dashboard login (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`) to be configured; otherwise OAuth stays off and only the static token works.
 - Render supplies the public address (`RENDER_EXTERNAL_URL`). Set `PUBLIC_BASE_URL` if you use a custom domain.
 
 ## Set up

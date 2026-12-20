@@ -1,24 +1,22 @@
 package com.personal.finance.controller;
 
-import com.personal.finance.config.AppProperties;
 import com.personal.finance.security.AdminPrincipal;
 import com.personal.finance.security.AdminSessionFilter;
 import com.personal.finance.security.AdminSessions;
+import com.personal.finance.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,32 +28,27 @@ public class AdminAuthController {
     public record LoginRequest(@NotBlank @Size(max = 100) String username, @NotBlank @Size(max = 200) String password) {
     }
 
-    private final AppProperties properties;
-    private final AdminSessions sessions;
-    private final PasswordEncoder encoder;
+    public record PasswordChange(@NotBlank @Size(max = 200) String current, @NotBlank @Size(max = 200) String next) {
+    }
 
-    public AdminAuthController(AppProperties properties, AdminSessions sessions, PasswordEncoder encoder) {
-        this.properties = properties;
+    private final UserService users;
+    private final AdminSessions sessions;
+
+    public AdminAuthController(UserService users, AdminSessions sessions) {
+        this.users = users;
         this.sessions = sessions;
-        this.encoder = encoder;
     }
 
     @PostMapping("/login")
     ResponseEntity<?> login(@Valid @RequestBody LoginRequest body, HttpServletRequest request) {
-        AppProperties.Admin admin = properties.admin();
-        if (admin == null || !admin.configured()) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", "Dashboard login is not configured"));
-        }
-        // Both checks always run so a wrong user name takes as long as a wrong password.
-        boolean userOk = MessageDigest.isEqual(admin.username().getBytes(StandardCharsets.UTF_8),
-                body.username().getBytes(StandardCharsets.UTF_8));
-        boolean passwordOk = encoder.matches(body.password(), admin.passwordHash());
-        if (!(userOk && passwordOk)) {
+        var user = users.authenticate(body.username(), body.password());
+        if (user.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Wrong user name or password"));
         }
-        String token = sessions.create(admin.username());
+        var who = user.get();
+        String token = sessions.create(who.id(), who.username(), who.owner());
         return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE, cookie(token, request, AdminSessions.TTL.toSeconds()).toString())
-                .body(Map.of("username", admin.username()));
+                .body(me(who));
     }
 
     @PostMapping("/logout")
@@ -65,8 +58,23 @@ public class AdminAuthController {
     }
 
     @GetMapping("/me")
-    Map<String, String> me(@AuthenticationPrincipal AdminPrincipal principal) {
-        return Map.of("username", principal.username());
+    Map<String, Object> me(@AuthenticationPrincipal AdminPrincipal principal) {
+        return users.find(principal.userId()).map(AdminAuthController::me)
+                .orElse(Map.of("username", principal.username(), "displayName", principal.username(), "owner", principal.owner()));
+    }
+
+    @PutMapping("/me/password")
+    ResponseEntity<?> changePassword(@AuthenticationPrincipal AdminPrincipal principal, @Valid @RequestBody PasswordChange body) {
+        try {
+            users.changePassword(principal.userId(), body.current(), body.next());
+            return ResponseEntity.noContent().build();
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    private static Map<String, Object> me(UserService.User u) {
+        return Map.of("username", u.username(), "displayName", u.displayName(), "owner", u.owner());
     }
 
     private static ResponseCookie cookie(String value, HttpServletRequest request, long maxAgeSeconds) {

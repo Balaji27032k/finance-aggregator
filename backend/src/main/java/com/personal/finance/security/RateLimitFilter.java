@@ -46,8 +46,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         boolean device = auth != null && (auth.getPrincipal() instanceof DevicePrincipal || auth.getPrincipal() instanceof AdminPrincipal
                 || auth.getPrincipal() instanceof McpPrincipal);
         String key = auth != null && auth.getPrincipal() instanceof DevicePrincipal d ? "device:" + d.deviceId()
-                : auth != null && auth.getPrincipal() instanceof McpPrincipal ? "mcp"
-                : device ? "admin" : "ip:" + request.getRemoteAddr();
+                : auth != null && auth.getPrincipal() instanceof McpPrincipal m ? "mcp:" + m.userId()
+                : auth != null && auth.getPrincipal() instanceof AdminPrincipal a ? "admin:" + a.userId()
+                : "ip:" + request.getRemoteAddr();
         int limit = device ? deviceLimit : anonymousLimit;
         if (request.getRequestURI().startsWith("/oauth/")) {
             // Password attempts stay strict; the chatbot's own registration and token calls get more room.

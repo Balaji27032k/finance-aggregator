@@ -1,6 +1,7 @@
 package com.personal.finance.oauth;
 
 import com.personal.finance.config.AppProperties;
+import com.personal.finance.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -52,23 +53,23 @@ public class OAuthController {
     private final OAuthTokens tokens;
     private final PublicUrl publicUrl;
     private final AppProperties properties;
-    private final PasswordEncoder encoder;
+    private final UserService users;
     private final JsonMapper mapper;
     private final Clock clock;
     private final ConcurrentHashMap<String, Long> usedCodes = new ConcurrentHashMap<>();
 
-    public OAuthController(OAuthTokens tokens, PublicUrl publicUrl, AppProperties properties, PasswordEncoder encoder,
+    public OAuthController(OAuthTokens tokens, PublicUrl publicUrl, AppProperties properties, UserService users,
                            JsonMapper mapper, Clock clock) {
         this.tokens = tokens;
         this.publicUrl = publicUrl;
         this.properties = properties;
-        this.encoder = encoder;
+        this.users = users;
         this.mapper = mapper;
         this.clock = clock;
     }
 
     private boolean available() {
-        return tokens.enabled() && properties.admin() != null && properties.admin().configured();
+        return tokens.enabled();
     }
 
     private boolean writesOffered() {
@@ -265,19 +266,15 @@ public class OAuthController {
         if ("deny".equals(p.get("decision"))) {
             return redirect(req.redirectUri(), req.state(), base, "error", "access_denied", "The owner declined");
         }
-        AppProperties.Admin admin = properties.admin();
-        // Both checks always run so a wrong user name takes as long as a wrong password.
-        boolean userOk = MessageDigest.isEqual(admin.username().getBytes(StandardCharsets.UTF_8),
-                String.valueOf(p.get("username")).getBytes(StandardCharsets.UTF_8));
-        boolean passwordOk = encoder.matches(String.valueOf(p.get("password")), admin.passwordHash());
-        if (!(userOk && passwordOk)) {
+        var person = users.authenticate(p.get("username"), p.get("password"));
+        if (person.isEmpty()) {
             log.warn("oauth authorize: wrong credentials for client={}", req.clientName());
             return html(HttpStatus.UNAUTHORIZED, consentPage(req, "Wrong user name or password."));
         }
         boolean writes = writesOffered() && p.get("allow_writes") != null;
         String code = tokens.issue(OAuthTokens.CODE, CODE_TTL, Map.of(
                 "cid", OAuthTokens.fingerprint(req.clientId()), "ruri", req.redirectUri(), "cc", req.challenge(),
-                "w", writes, "aud", base + "/mcp"));
+                "w", writes, "aud", base + "/mcp", "uid", person.get().id()));
         log.info("oauth authorize approved client={} writes={}", req.clientName(), writes);
         return redirect(req.redirectUri(), req.state(), base, "code", code, null);
     }
@@ -396,7 +393,7 @@ public class OAuthController {
         if (!markUsed(code)) {
             return tokenError("invalid_grant", "The code was already used");
         }
-        return issueTokens(clientId, code.path("w").asBoolean(false), base + "/mcp");
+        return issueTokens(clientId, code.path("w").asBoolean(false), base + "/mcp", code.path("uid").asLong(UserService.OWNER_ID));
     }
 
     private ResponseEntity<String> refresh(Map<String, String> form) {
@@ -405,11 +402,15 @@ public class OAuthController {
         if (refresh == null || clientId == null || !OAuthTokens.fingerprint(clientId).equals(OAuthTokens.text(refresh, "cid"))) {
             return tokenError("invalid_grant", "The refresh token is invalid or expired");
         }
-        return issueTokens(clientId, refresh.path("w").asBoolean(false), OAuthTokens.text(refresh, "aud"));
+        long userId = refresh.path("uid").isIntegralNumber() ? refresh.path("uid").asLong() : UserService.OWNER_ID;
+        if (!users.isActive(userId)) {
+            return tokenError("invalid_grant", "This person no longer has access");
+        }
+        return issueTokens(clientId, refresh.path("w").asBoolean(false), OAuthTokens.text(refresh, "aud"), userId);
     }
 
-    private ResponseEntity<String> issueTokens(String clientId, boolean writes, String resource) {
-        Map<String, Object> claims = Map.of("cid", OAuthTokens.fingerprint(clientId), "w", writes, "aud", resource);
+    private ResponseEntity<String> issueTokens(String clientId, boolean writes, String resource, long userId) {
+        Map<String, Object> claims = Map.of("cid", OAuthTokens.fingerprint(clientId), "w", writes, "aud", resource, "uid", userId);
         ObjectNode out = mapper.createObjectNode();
         out.put("access_token", tokens.issue(OAuthTokens.ACCESS, ACCESS_TTL, claims));
         out.put("token_type", "Bearer");

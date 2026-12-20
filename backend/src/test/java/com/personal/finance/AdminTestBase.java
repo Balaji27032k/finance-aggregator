@@ -9,10 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Shared set-up for tests that sign in to the dashboard API. */
@@ -26,12 +23,6 @@ abstract class AdminTestBase {
 
     @Autowired
     MockMvc mvc;
-
-    @DynamicPropertySource
-    static void adminProperties(DynamicPropertyRegistry registry) {
-        registry.add("app.admin.username", () -> ADMIN_USER);
-        registry.add("app.admin.password-hash", () -> new BCryptPasswordEncoder().encode(ADMIN_PASSWORD));
-    }
 
     String loginSetCookie(String user, String password) throws Exception {
         return mvc.perform(post("/api/admin/login").contentType(MediaType.APPLICATION_JSON)

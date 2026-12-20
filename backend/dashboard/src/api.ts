@@ -146,6 +146,10 @@ export interface NetWorth {
   ownTransfers: OwnTransferGap;
 }
 
+export interface Person { id: number; username: string; displayName: string; owner: boolean; hasPassword: boolean; disabled: boolean }
+export interface NewPersonCredentials { user: Person; pairingCode: string; temporaryPassword: string }
+export interface Me { username: string; displayName: string; owner: boolean }
+
 type UnauthorizedListener = () => void;
 let onUnauthorized: UnauthorizedListener = () => {};
 export function setUnauthorizedListener(listener: UnauthorizedListener) {
@@ -187,13 +191,21 @@ function query(params: Record<string, string | number | undefined>): string {
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 export const api = {
-  me: () => request<{ username: string }>('/api/admin/me'),
+  me: () => request<Me>('/api/admin/me'),
   login: (username: string, password: string) =>
-    request<{ username: string }>('/api/admin/login', {
+    request<Me>('/api/admin/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
     }),
+  changePassword: (current: string, next: string) =>
+    request<void>('/api/admin/me/password', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ current, next }) }),
+  people: () => request<Person[]>('/api/admin/people'),
+  addPerson: (username: string, displayName: string) =>
+    request<NewPersonCredentials>('/api/admin/people', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ username, displayName }) }),
+  resetPairingCode: (id: number) => request<{ pairingCode: string }>(`/api/admin/people/${id}/reset-pairing-code`, { method: 'POST' }),
+  resetPassword: (id: number) => request<{ temporaryPassword: string }>(`/api/admin/people/${id}/reset-password`, { method: 'POST' }),
+  disablePerson: (id: number) => request<{ disabled: boolean; phonesSignedOut: number }>(`/api/admin/people/${id}/disable`, { method: 'POST' }),
   logout: () => request<void>('/api/admin/logout', { method: 'POST' }),
   summary: (from: string, to: string, previous?: { from: string; to: string }) =>
     request<Summary>(`/api/admin/summary?${query({ from, to, previousFrom: previous?.from, previousTo: previous?.to })}`),

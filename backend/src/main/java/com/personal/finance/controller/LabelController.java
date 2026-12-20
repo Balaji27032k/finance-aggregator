@@ -22,6 +22,6 @@ public class LabelController {
 
     @PostMapping
     LabelItem.Result apply(@AuthenticationPrincipal DevicePrincipal principal, @Valid @RequestBody LabelItem.Batch request) {
-        return service.apply(principal.deviceId(), request.labels());
+        return service.apply(principal.userId(), principal.deviceId(), request.labels());
     }
 }

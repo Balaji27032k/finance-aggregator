@@ -65,17 +65,17 @@ public class NetWorthService {
         this.clock = clock;
     }
 
-    public NetWorth compute(int requestedMonths) {
+    public NetWorth compute(long userId, int requestedMonths) {
         int months = Math.max(1, Math.min(24, requestedMonths));
         LocalDate today = LocalDate.now(clock.withZone(IST));
         LocalDate wideFrom = today.minusMonths(months + 6L).withDayOfMonth(1);
-        List<TransactionView> wide = transactions.list(
+        List<TransactionView> wide = transactions.list(userId,
                 wideFrom.minusDays(1).atStartOfDay(IST).toInstant(), today.plusDays(2).atStartOfDay(IST).toInstant(), MAX_GROUPS);
 
         List<Series> found = series(wide);
-        Set<String> excluded = manual.excludedAutoKeys();
-        List<ManualAccountService.Account> accounts = manual.list();
-        Map<Long, List<Entry>> entries = manual.history();
+        Set<String> excluded = manual.excludedAutoKeys(userId);
+        List<ManualAccountService.Account> accounts = manual.list(userId);
+        Map<Long, List<Entry>> entries = manual.history(userId);
 
         List<AccountLine> lines = new ArrayList<>();
         BigDecimal fromMessages = BigDecimal.ZERO;

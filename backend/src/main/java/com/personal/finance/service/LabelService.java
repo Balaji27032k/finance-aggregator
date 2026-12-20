@@ -27,45 +27,45 @@ public class LabelService {
 
     /** Events the server has not received yet are reported back so the phone can try again after uploading them. */
     @Transactional
-    public LabelItem.Result apply(Long deviceId, List<LabelItem> items) {
+    public LabelItem.Result apply(long userId, Long deviceId, List<LabelItem> items) {
         int updated = 0;
         List<String> missing = new ArrayList<>();
         for (LabelItem item : items) {
-            int rows = ledger.applyLabel(deviceId, item.localEventId(), clean(item.category()), clean(item.label()), splitsOf(item));
+            int rows = ledger.applyLabel(userId, deviceId, item.localEventId(), clean(item.category()), clean(item.label()), splitsOf(item));
             if (rows == 0) {
                 missing.add(item.localEventId());
             } else {
                 updated++;
             }
         }
-        memory.invalidate();
+        memory.invalidate(userId);
         return new LabelItem.Result(updated, missing);
     }
 
     /**
-     * Changes the category and/or description of one merged transaction. A field that is not set keeps its value;
-     * a set field that is blank clears it. Empty when no such transaction exists.
+     * Changes the category and/or description of one merged transaction of this person. A field that is not set keeps its
+     * value; a set field that is blank clears it. Empty when this person has no such transaction.
      */
     @Transactional
-    public Optional<TransactionView> editGroup(long groupId, boolean setCategory, String category, boolean setLabel, String label) {
-        List<FinancialTransaction> rows = rowsOf(groupId);
+    public Optional<TransactionView> editGroup(long userId, long groupId, boolean setCategory, String category, boolean setLabel, String label) {
+        List<FinancialTransaction> rows = rowsOf(userId, groupId);
         if (rows.isEmpty()) {
             return Optional.empty();
         }
         String newCategory = setCategory ? bounded(category, 40, "category") : current(rows, FinancialTransaction::getUserCategory);
         String newLabel = setLabel ? bounded(label, 100, "label") : current(rows, FinancialTransaction::getUserLabel);
-        ledger.applyLabelToGroup(groupId, newCategory, newLabel, current(rows, FinancialTransaction::getUserSplits));
-        memory.invalidate();
-        return Optional.of(TransactionQueryService.merge(rowsOf(groupId)));
+        ledger.applyLabelToGroup(userId, groupId, newCategory, newLabel, current(rows, FinancialTransaction::getUserSplits));
+        memory.invalidate(userId);
+        return Optional.of(TransactionQueryService.merge(rowsOf(userId, groupId)));
     }
 
     /**
      * Splits one payment across categories; the parts must add up to the payment. An empty list removes an earlier
-     * split. Empty when no such transaction exists.
+     * split. Empty when this person has no such transaction.
      */
     @Transactional
-    public Optional<TransactionView> splitGroup(long groupId, List<TransactionView.Split> parts) {
-        List<FinancialTransaction> rows = rowsOf(groupId);
+    public Optional<TransactionView> splitGroup(long userId, long groupId, List<TransactionView.Split> parts) {
+        List<FinancialTransaction> rows = rowsOf(userId, groupId);
         if (rows.isEmpty()) {
             return Optional.empty();
         }
@@ -94,13 +94,13 @@ public class LabelService {
             }
             encoded = Splits.encode(cleaned);
         }
-        ledger.applyLabelToGroup(groupId, current(rows, FinancialTransaction::getUserCategory),
+        ledger.applyLabelToGroup(userId, groupId, current(rows, FinancialTransaction::getUserCategory),
                 current(rows, FinancialTransaction::getUserLabel), encoded);
-        return Optional.of(TransactionQueryService.merge(rowsOf(groupId)));
+        return Optional.of(TransactionQueryService.merge(rowsOf(userId, groupId)));
     }
 
-    private List<FinancialTransaction> rowsOf(long groupId) {
-        return ledger.findByGroupIdIn(List.of(groupId)).stream().sorted(Comparator.comparing(FinancialTransaction::getId)).toList();
+    private List<FinancialTransaction> rowsOf(long userId, long groupId) {
+        return ledger.findByUserIdAndGroupIdIn(userId, List.of(groupId)).stream().sorted(Comparator.comparing(FinancialTransaction::getId)).toList();
     }
 
     private static String current(List<FinancialTransaction> rows, Function<FinancialTransaction, String> field) {

@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { LockKeyhole, TrendingUp } from 'lucide-react';
-import { api, ApiError } from '../api';
+import { api, ApiError, type Me } from '../api';
 
-export default function Login({ onSignedIn }: { onSignedIn: (user: string) => void }) {
+export default function Login({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -14,7 +14,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: string) => vo
     setError(null);
     try {
       const me = await api.login(username.trim(), password);
-      onSignedIn(me.username);
+      onSignedIn(me);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Sign in failed');
     } finally {

@@ -2,6 +2,7 @@ package com.personal.finance.controller;
 
 import com.personal.finance.ai.AskDtos;
 import com.personal.finance.ai.AskService;
+import com.personal.finance.security.CurrentUser;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -19,11 +20,11 @@ public class AskController {
 
     @PostMapping("/api/admin/ask")
     AskDtos.Response adminAsk(@Valid @RequestBody AskDtos.Request request) {
-        return service.ask(request);
+        return service.ask(CurrentUser.id(), request);
     }
 
     @PostMapping("/api/v1/ask")
     AskDtos.Response deviceAsk(@Valid @RequestBody AskDtos.Request request) {
-        return service.ask(request);
+        return service.ask(CurrentUser.id(), request);
     }
 }

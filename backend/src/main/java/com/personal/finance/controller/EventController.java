@@ -28,14 +28,14 @@ public class EventController {
 
     @PostMapping("/ingest")
     IngestResult ingest(@AuthenticationPrincipal DevicePrincipal principal, @RequestBody EventItem item) {
-        return service.ingest(principal.deviceId(), item);
+        return service.ingest(principal.userId(), principal.deviceId(), item);
     }
 
     /** Items are validated one by one so a single bad event does not block the rest of the batch. */
     @PostMapping("/batch")
     BatchIngestResponse batch(@AuthenticationPrincipal DevicePrincipal principal,
                               @Valid @RequestBody BatchIngestRequest request) {
-        return new BatchIngestResponse(service.ingestBatch(principal.deviceId(), request.events()));
+        return new BatchIngestResponse(service.ingestBatch(principal.userId(), principal.deviceId(), request.events()));
     }
 
     @GetMapping("/{eventId}")

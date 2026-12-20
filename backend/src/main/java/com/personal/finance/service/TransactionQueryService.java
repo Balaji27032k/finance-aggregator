@@ -26,24 +26,24 @@ public class TransactionQueryService {
         this.memory = memory;
     }
 
-    public List<TransactionView> list(Instant from, Instant to, int limit) {
-        List<Long> ids = ledger.findGroupIds(from, to, PageRequest.of(0, limit));
+    public List<TransactionView> list(long userId, Instant from, Instant to, int limit) {
+        List<Long> ids = ledger.findGroupIds(userId, from, to, PageRequest.of(0, limit));
         if (ids.isEmpty()) {
             return List.of();
         }
         Map<Long, List<FinancialTransaction>> byGroup = new LinkedHashMap<>();
-        for (FinancialTransaction t : ledger.findByGroupIdIn(ids)) {
+        for (FinancialTransaction t : ledger.findByUserIdAndGroupIdIn(userId, ids)) {
             byGroup.computeIfAbsent(t.getGroupId(), k -> new ArrayList<>()).add(t);
         }
-        return ids.stream().map(byGroup::get).filter(rows -> rows != null).map(TransactionQueryService::merge).map(this::learn).toList();
+        return ids.stream().map(byGroup::get).filter(rows -> rows != null).map(TransactionQueryService::merge).map(v -> learn(userId, v)).toList();
     }
 
-    /** A payment the rules could only call generic takes the category the owner has repeatedly chosen for that payee. */
-    private TransactionView learn(TransactionView v) {
+    /** A payment the rules could only call generic takes the category the person has repeatedly chosen for that payee. */
+    private TransactionView learn(long userId, TransactionView v) {
         if (!"AUTO".equals(v.categorySource()) || !Categorizer.GENERIC.contains(v.category())) {
             return v;
         }
-        return memory.categoryFor(v.direction(), v.counterparty()).map(c -> v.withCategory(c, "LEARNED")).orElse(v);
+        return memory.categoryFor(userId, v.direction(), v.counterparty()).map(c -> v.withCategory(c, "LEARNED")).orElse(v);
     }
 
     /** E-mail first (it carries the payee and your remark), then SMS, then notifications. Values are used as received. */

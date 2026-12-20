@@ -35,36 +35,36 @@ public class TransactionMatcher {
         this.ledger = ledger;
     }
 
-    public Optional<Match> find(Direction direction, BigDecimal amount, String reference, SourceType source,
+    public Optional<Match> find(Long userId, Direction direction, BigDecimal amount, String reference, SourceType source,
                                 Instant at, String counterparty) {
         boolean hasReference = reference != null && reference.length() >= MIN_REFERENCE_LENGTH;
         if (hasReference) {
             Optional<FinancialTransaction> byReference = ledger
-                    .findFirstByReferenceNoAndDirectionAndAmountOrderByIdAsc(reference, direction, amount);
+                    .findFirstByUserIdAndReferenceNoAndDirectionAndAmountOrderByIdAsc(userId, reference, direction, amount);
             if (byReference.isPresent()) {
                 return Optional.of(new Match(groupOf(byReference.get()), "REF"));
             }
         }
-        Optional<Match> byTime = ledger.findNearbyFromOtherSources(direction, amount, source, at.minus(WINDOW), at.plus(WINDOW)).stream()
+        Optional<Match> byTime = ledger.findNearbyFromOtherSources(userId, direction, amount, source, at.minus(WINDOW), at.plus(WINDOW)).stream()
                 .filter(c -> !hasReference || c.getReferenceNo() == null || c.getReferenceNo().equals(reference))
                 .filter(c -> compatible(counterparty, c.getCounterparty()))
                 .filter(c -> !ledger.existsByGroupIdAndSourceType(groupOf(c), source))
                 .min(Comparator.comparing(c -> Duration.between(c.getEventTimestamp(), at).abs()))
                 .map(c -> new Match(groupOf(c), "TIME"));
-        return byTime.isPresent() ? byTime : matchStatement(direction, amount, reference, source, at, counterparty);
+        return byTime.isPresent() ? byTime : matchStatement(userId, direction, amount, reference, source, at, counterparty);
     }
 
     /**
      * A bank statement row has a date but no time, so it is matched to a payment-app notification of the same amount and direction
      * on the same or the next day (and the other way round), as long as the names do not clash.
      */
-    private Optional<Match> matchStatement(Direction direction, BigDecimal amount, String reference, SourceType source, Instant at,
+    private Optional<Match> matchStatement(Long userId, Direction direction, BigDecimal amount, String reference, SourceType source, Instant at,
                                            String counterparty) {
         SourceType partner = source == SourceType.MANUAL ? SourceType.NOTIFICATION : source == SourceType.NOTIFICATION ? SourceType.MANUAL : null;
         if (partner == null) {
             return Optional.empty();
         }
-        return ledger.findNearbyFromOtherSources(direction, amount, source, at.minus(STATEMENT_WINDOW), at.plus(STATEMENT_WINDOW)).stream()
+        return ledger.findNearbyFromOtherSources(userId, direction, amount, source, at.minus(STATEMENT_WINDOW), at.plus(STATEMENT_WINDOW)).stream()
                 .filter(c -> c.getSourceType() == partner)
                 .filter(c -> reference == null || c.getReferenceNo() == null || c.getReferenceNo().equals(reference))
                 .filter(c -> compatible(counterparty, c.getCounterparty()))

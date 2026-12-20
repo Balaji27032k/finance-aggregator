@@ -19,4 +19,8 @@ public interface SyncDeviceRepository extends JpaRepository<SyncDevice, Long> {
     @Modifying
     @Query("update SyncDevice d set d.revokedAt = :now where d.id = :id and d.revokedAt is null")
     int revoke(@Param("id") Long id, @Param("now") Instant now);
+
+    @Modifying
+    @Query("update SyncDevice d set d.revokedAt = :now where d.userId = :userId and d.revokedAt is null")
+    int revokeAllOf(@Param("userId") Long userId, @Param("now") Instant now);
 }

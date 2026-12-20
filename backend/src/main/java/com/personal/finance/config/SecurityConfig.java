@@ -3,6 +3,7 @@ package com.personal.finance.config;
 import com.personal.finance.oauth.OAuthTokens;
 import com.personal.finance.oauth.PublicUrl;
 import com.personal.finance.repository.SyncDeviceRepository;
+import com.personal.finance.service.UserService;
 import com.personal.finance.security.AdminSessionFilter;
 import com.personal.finance.security.AdminSessions;
 import com.personal.finance.security.DeviceTokenFilter;
@@ -34,10 +35,11 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SyncDeviceRepository devices, AppProperties properties,
-                                            Clock clock, AdminSessions adminSessions, OAuthTokens oauth, PublicUrl publicUrl) throws Exception {
+                                            Clock clock, AdminSessions adminSessions, OAuthTokens oauth, PublicUrl publicUrl,
+                                            UserService users) throws Exception {
         DeviceTokenFilter tokenFilter = new DeviceTokenFilter(devices);
         AppProperties.Mcp mcp = properties.mcp();
-        McpTokenFilter mcpFilter = new McpTokenFilter(mcp != null && mcp.enabled() ? mcp.accessToken() : null, oauth, publicUrl);
+        McpTokenFilter mcpFilter = new McpTokenFilter(mcp != null && mcp.enabled() ? mcp.accessToken() : null, oauth, publicUrl, users);
         AdminSessionFilter adminFilter = new AdminSessionFilter(adminSessions);
         RateLimitFilter rateLimitFilter = new RateLimitFilter(
                 properties.rateLimit().anonymousPerMinute(), properties.rateLimit().devicePerMinute(), clock);
@@ -66,7 +68,7 @@ public class SecurityConfig {
                         .authenticationEntryPoint((request, response, ex) -> {
                             if (McpTokenFilter.PATH.equals(request.getRequestURI())) {
                                 String challenge = "Bearer";
-                                if (oauth.enabled() && properties.admin() != null && properties.admin().configured()) {
+                                if (oauth.enabled()) {
                                     challenge += " resource_metadata=\"" + publicUrl.base(request) + "/.well-known/oauth-protected-resource\"";
                                 }
                                 response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge);

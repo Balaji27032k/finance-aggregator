@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
-import { Activity, LayoutDashboard, LineChart, ListOrdered, LogOut, Moon, Sparkles, Sun, TrendingUp, Wallet } from 'lucide-react';
-import { api, setUnauthorizedListener } from './api';
+import { Activity, LayoutDashboard, LineChart, ListOrdered, LogOut, Moon, Sparkles, Sun, TrendingUp, Users, Wallet } from 'lucide-react';
+import { api, setUnauthorizedListener, type Me } from './api';
 import { RangeProvider } from './range';
 import Login from './pages/Login';
+import People from './pages/People';
 import Overview from './pages/Overview';
 import Insights from './pages/Insights';
 import Transactions from './pages/Transactions';
@@ -28,23 +29,24 @@ function useTheme(): [Theme, () => void] {
 
 export default function App() {
   const [theme, toggleTheme] = useTheme();
-  const [user, setUser] = useState<string | null | undefined>(undefined);
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const user = me === undefined || me === null ? me : me.username;
 
   useEffect(() => {
-    setUnauthorizedListener(() => setUser(null));
-    api.me().then((me) => setUser(me.username)).catch(() => setUser(null));
+    setUnauthorizedListener(() => setMe(null));
+    api.me().then(setMe).catch(() => setMe(null));
   }, []);
 
   const signOut = useCallback(async () => {
     try {
       await api.logout();
     } finally {
-      setUser(null);
+      setMe(null);
     }
   }, []);
 
   if (user === undefined) return <div className="login"><div className="muted">Loading...</div></div>;
-  if (user === null) return <Login onSignedIn={setUser} />;
+  if (user === null || me === null || me === undefined) return <Login onSignedIn={setMe} />;
 
   return (
     <BrowserRouter>
@@ -61,6 +63,7 @@ export default function App() {
             <NavLink to="/accounts" className="nav-link"><Wallet size={18} /><span>Accounts</span></NavLink>
             <NavLink to="/ask" className="nav-link"><Sparkles size={18} /><span>Ask AI</span></NavLink>
             <NavLink to="/data" className="nav-link"><Activity size={18} /><span>Data health</span></NavLink>
+            <NavLink to="/people" className="nav-link"><Users size={18} /><span>{me.owner ? 'People' : 'My account'}</span></NavLink>
             <div className="sidebar-foot">
               <button className="nav-link nav-button" onClick={toggleTheme} aria-label="Switch theme">
                 {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
@@ -79,6 +82,7 @@ export default function App() {
               <Route path="/accounts" element={<Accounts />} />
               <Route path="/ask" element={<Ask />} />
               <Route path="/data" element={<DataHealth />} />
+              <Route path="/people" element={<People me={me} />} />
               <Route path="*" element={<Overview />} />
             </Routes>
           </main>

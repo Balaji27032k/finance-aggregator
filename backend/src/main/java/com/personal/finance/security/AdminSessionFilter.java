@@ -38,10 +38,10 @@ public class AdminSessionFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String username = sessions.usernameFor(tokenFrom(request));
-        if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+        AdminSessions.Who who = sessions.whoFor(tokenFrom(request));
+        if (who != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                    new AdminPrincipal(username), null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+                    new AdminPrincipal(who.userId(), who.username(), who.owner()), null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
         }
         chain.doFilter(request, response);
     }

@@ -27,6 +27,9 @@ public class FinancialTransaction {
     @Column(name = "device_id", nullable = false, updatable = false)
     private Long deviceId;
 
+    @Column(name = "user_id", nullable = false, updatable = false)
+    private Long userId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false)
     private Direction direction;
@@ -92,11 +95,12 @@ public class FinancialTransaction {
     protected FinancialTransaction() {
     }
 
-    public FinancialTransaction(Long rawEventId, Long deviceId, SourceType sourceType, TransactionItem t,
+    public FinancialTransaction(Long rawEventId, Long deviceId, Long userId, SourceType sourceType, TransactionItem t,
                                 Instant eventTimestamp, Instant now) {
         this.sourceType = sourceType;
         this.rawEventId = rawEventId;
         this.deviceId = deviceId;
+        this.userId = userId;
         this.direction = t.direction();
         this.amount = t.amount();
         this.currency = t.currency().toUpperCase();
@@ -115,6 +119,10 @@ public class FinancialTransaction {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getUserId() {
+        return userId;
     }
 
     public Long getGroupId() {

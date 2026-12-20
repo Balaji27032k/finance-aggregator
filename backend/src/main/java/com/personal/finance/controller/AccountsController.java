@@ -1,6 +1,7 @@
 package com.personal.finance.controller;
 
 import com.personal.finance.dto.NetWorth;
+import com.personal.finance.security.CurrentUser;
 import com.personal.finance.service.ManualAccountService;
 import com.personal.finance.service.NetWorthService;
 import java.math.BigDecimal;
@@ -18,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Net worth and the accounts the owner enters by hand. Requires the admin session cookie. */
+/** Net worth and the accounts the signed-in person enters by hand. Requires the admin session cookie. */
 @RestController
 @RequestMapping("/api/admin")
 public class AccountsController {
@@ -47,14 +48,15 @@ public class AccountsController {
 
     @GetMapping("/networth")
     public NetWorth networth(@RequestParam(defaultValue = "12") int months) {
-        return netWorth.compute(months);
+        return netWorth.compute(CurrentUser.id(), months);
     }
 
     @PostMapping("/accounts")
     public ResponseEntity<?> create(@RequestBody NewAccount body) {
+        long userId = CurrentUser.id();
         try {
-            accounts.create(body.name(), body.kind(), true, body.balance(), body.asOf());
-            return ResponseEntity.status(HttpStatus.CREATED).body(netWorth.compute(DEFAULT_MONTHS));
+            accounts.create(userId, body.name(), body.kind(), true, body.balance(), body.asOf());
+            return ResponseEntity.status(HttpStatus.CREATED).body(netWorth.compute(userId, DEFAULT_MONTHS));
         } catch (IllegalArgumentException e) {
             return bad(e);
         }
@@ -62,9 +64,10 @@ public class AccountsController {
 
     @PutMapping("/accounts/{id}")
     public ResponseEntity<?> update(@PathVariable long id, @RequestBody AccountChange body) {
+        long userId = CurrentUser.id();
         try {
-            return accounts.update(id, body.name(), body.kind(), body.includeInNetWorth()).isPresent()
-                    ? ResponseEntity.ok(netWorth.compute(DEFAULT_MONTHS)) : ResponseEntity.notFound().build();
+            return accounts.update(userId, id, body.name(), body.kind(), body.includeInNetWorth()).isPresent()
+                    ? ResponseEntity.ok(netWorth.compute(userId, DEFAULT_MONTHS)) : ResponseEntity.notFound().build();
         } catch (IllegalArgumentException e) {
             return bad(e);
         }
@@ -72,8 +75,9 @@ public class AccountsController {
 
     @PostMapping("/accounts/{id}/balance")
     public ResponseEntity<?> balance(@PathVariable long id, @RequestBody BalanceEntry body) {
+        long userId = CurrentUser.id();
         try {
-            return accounts.setBalance(id, body.balance(), body.asOf()) ? ResponseEntity.ok(netWorth.compute(DEFAULT_MONTHS))
+            return accounts.setBalance(userId, id, body.balance(), body.asOf()) ? ResponseEntity.ok(netWorth.compute(userId, DEFAULT_MONTHS))
                     : ResponseEntity.notFound().build();
         } catch (IllegalArgumentException e) {
             return bad(e);
@@ -82,14 +86,16 @@ public class AccountsController {
 
     @DeleteMapping("/accounts/{id}")
     public ResponseEntity<?> archive(@PathVariable long id) {
-        return accounts.archive(id) ? ResponseEntity.ok(netWorth.compute(DEFAULT_MONTHS)) : ResponseEntity.notFound().build();
+        long userId = CurrentUser.id();
+        return accounts.archive(userId, id) ? ResponseEntity.ok(netWorth.compute(userId, DEFAULT_MONTHS)) : ResponseEntity.notFound().build();
     }
 
     @PutMapping("/accounts/auto/included")
     public ResponseEntity<?> autoIncluded(@RequestBody AutoIncluded body) {
+        long userId = CurrentUser.id();
         try {
-            accounts.setAutoIncluded(body.key(), body.included());
-            return ResponseEntity.ok(netWorth.compute(DEFAULT_MONTHS));
+            accounts.setAutoIncluded(userId, body.key(), body.included());
+            return ResponseEntity.ok(netWorth.compute(userId, DEFAULT_MONTHS));
         } catch (IllegalArgumentException e) {
             return bad(e);
         }

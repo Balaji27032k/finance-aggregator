@@ -1,19 +1,18 @@
 package com.personal.finance.service;
 
 import com.personal.finance.dto.Profile;
-import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Keeps the single person's profile as JSON in one row. */
+/** Keeps each person's profile as JSON in one row; the row id is the person's id, so nobody sees anyone else's. */
 @Service
 public class ProfileService {
-
-    private static final int ROW = 1;
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -24,8 +23,8 @@ public class ProfileService {
         this.clock = clock;
     }
 
-    public Optional<Profile> find() {
-        List<String> rows = jdbc.queryForList("SELECT body FROM money_profile WHERE id = ?", String.class, ROW);
+    public Optional<Profile> find(long userId) {
+        List<String> rows = jdbc.queryForList("SELECT body FROM money_profile WHERE id = ?", String.class, userId);
         if (rows.isEmpty()) {
             return Optional.empty();
         }
@@ -36,16 +35,16 @@ public class ProfileService {
         }
     }
 
-    public Profile get() {
-        return find().orElseGet(Profile::empty);
+    public Profile get(long userId) {
+        return find(userId).orElseGet(Profile::empty);
     }
 
-    public void save(Profile profile) {
+    public void save(long userId, Profile profile) {
         String body = mapper.writeValueAsString(profile);
-        Timestamp now = Timestamp.from(clock.instant());
-        int updated = jdbc.update("UPDATE money_profile SET body = ?, updated_at = ? WHERE id = ?", body, now, ROW);
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        int updated = jdbc.update("UPDATE money_profile SET body = ?, updated_at = ? WHERE id = ?", body, now, userId);
         if (updated == 0) {
-            jdbc.update("INSERT INTO money_profile (id, body, updated_at) VALUES (?, ?, ?)", ROW, body, now);
+            jdbc.update("INSERT INTO money_profile (id, body, updated_at) VALUES (?, ?, ?)", userId, body, now);
         }
     }
 }

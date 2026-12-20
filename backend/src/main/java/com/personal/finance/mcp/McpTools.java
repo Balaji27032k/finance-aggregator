@@ -8,6 +8,7 @@ import com.personal.finance.dto.Summary;
 import com.personal.finance.dto.TransactionView;
 import com.personal.finance.entity.Direction;
 import com.personal.finance.repository.FinancialTransactionRepository;
+import com.personal.finance.security.CurrentUser;
 import com.personal.finance.service.Categorizer;
 import com.personal.finance.service.LabelService;
 import com.personal.finance.service.ManualAccountService;
@@ -256,13 +257,13 @@ public class McpTools {
             case "spend_on" -> spendOn(a);
             case "list_categories" -> categories();
             case "get_data_health" -> data.health();
-            case "get_money_profile" -> profiles.get();
+            case "get_money_profile" -> profiles.get(CurrentUser.id());
             case "get_market_rates" -> rates.currentOrStandard();
             case "label_transaction" -> label(a);
             case "label_transactions" -> labelMany(a);
             case "categorize_by_payee" -> categorizeByPayee(a);
             case "list_needs_review" -> needsReview(a);
-            case "get_net_worth" -> netWorth.compute(Math.max(1, Math.min(24, integer(a, "months", 12))));
+            case "get_net_worth" -> netWorth.compute(CurrentUser.id(), Math.max(1, Math.min(24, integer(a, "months", 12))));
             case "set_account_balance" -> setAccountBalance(a);
             case "split_transaction" -> split(a);
             default -> throw new UnknownToolException(name);
@@ -305,8 +306,8 @@ public class McpTools {
         LocalDate from = date(args, "from");
         if (from == null) {
             // A transaction is placed by its own date, which can be older than when its message arrived.
-            Instant first = ledger.earliestEvent();
-            LocalDate firstDate = ledger.earliestTransactionDate();
+            Instant first = ledger.earliestEvent(CurrentUser.id());
+            LocalDate firstDate = ledger.earliestTransactionDate(CurrentUser.id());
             LocalDate byEvent = first == null ? null : first.atZone(IST).toLocalDate();
             from = byEvent == null ? (firstDate == null ? to : firstDate)
                     : firstDate != null && firstDate.isBefore(byEvent) ? firstDate : byEvent;
@@ -331,7 +332,7 @@ public class McpTools {
 
         Map<Integer, List<TransactionView>> cache = new HashMap<>();
         java.util.function.IntFunction<List<TransactionView>> load = i -> cache.computeIfAbsent(i,
-                k -> data.filtered(windows.get(k)[0], windows.get(k)[1], direction, category, source, query, min, max, "date", "asc"));
+                k -> data.filtered(CurrentUser.id(), windows.get(k)[0], windows.get(k)[1], direction, category, source, query, min, max, "date", "asc"));
 
         long total;
         BigDecimal debit = BigDecimal.ZERO;
@@ -468,7 +469,7 @@ public class McpTools {
     private Map<String, Object> categories() {
         LocalDate end = LocalDate.now(clock.withZone(IST));
         TreeSet<String> inUse = new TreeSet<>();
-        transactions.list(end.minusDays(180).atStartOfDay(IST).toInstant(), end.plusDays(2).atStartOfDay(IST).toInstant(), 10_000)
+        transactions.list(CurrentUser.id(), end.minusDays(180).atStartOfDay(IST).toInstant(), end.plusDays(2).atStartOfDay(IST).toInstant(), 10_000)
                 .forEach(v -> v.partsByCategory().forEach(p -> inUse.add(p.category())));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("builtIn", Categorizer.knownCategories());
@@ -483,14 +484,15 @@ public class McpTools {
             throw new ToolException("name and balance are required");
         }
         LocalDate asOf = date(a, "asOf");
-        var existing = manualAccounts.findByName(name);
+        long userId = CurrentUser.id();
+        var existing = manualAccounts.findByName(userId, name);
         boolean created = existing.isEmpty();
-        long id = created ? manualAccounts.create(name, text(a, "kind"), true, balance, asOf).id() : existing.get().id();
+        long id = created ? manualAccounts.create(userId, name, text(a, "kind"), true, balance, asOf).id() : existing.get().id();
         if (!created) {
-            manualAccounts.setBalance(id, balance, asOf);
+            manualAccounts.setBalance(userId, id, balance, asOf);
         }
         log.info("mcp set_account_balance created={}", created);
-        return Map.of("created", created, "accountId", id, "netWorth", netWorth.compute(12));
+        return Map.of("created", created, "accountId", id, "netWorth", netWorth.compute(userId, 12));
     }
 
     private Object needsReview(JsonNode a) {
@@ -510,7 +512,7 @@ public class McpTools {
         List<Map<String, Object>> items = new ArrayList<>();
         long total = 0;
         BigDecimal totalAmount = BigDecimal.ZERO;
-        for (TransactionView v : data.filtered(from, to, null, null, null, null, null, null, "amount", "desc")) {
+        for (TransactionView v : data.filtered(CurrentUser.id(), from, to, null, null, null, null, null, null, "amount", "desc")) {
             boolean reviewed = "USER".equals(v.categorySource()) || v.label() != null;
             if (reviewed || Categorizer.OWN_TRANSFER.equals(v.category())) {
                 continue;
@@ -567,7 +569,7 @@ public class McpTools {
                 }
                 long groupId = groupId(item);
                 result.put("groupId", groupId);
-                if (labels.editGroup(groupId, item.has("category"), text(item, "category"), item.has("label"), text(item, "label")).isPresent()) {
+                if (labels.editGroup(CurrentUser.id(), groupId, item.has("category"), text(item, "category"), item.has("label"), text(item, "label")).isPresent()) {
                     result.put("ok", true);
                     updated++;
                 } else {
@@ -600,7 +602,7 @@ public class McpTools {
         if (from == null) {
             from = to.minusDays(789);
         }
-        List<TransactionView> matched = data.filtered(from, to, direction(a), null, null, null, null, null, "date", "desc").stream()
+        List<TransactionView> matched = data.filtered(CurrentUser.id(), from, to, direction(a), null, null, null, null, null, "date", "desc").stream()
                 .filter(v -> Payees.contains(v.counterparty(), payee))
                 .filter(v -> !Categorizer.OWN_TRANSFER.equals(v.category()))
                 .filter(v -> !onlyUnlabelled || !"USER".equals(v.categorySource()))
@@ -634,7 +636,7 @@ public class McpTools {
         }
         int updated = 0;
         for (TransactionView v : matched) {
-            if (labels.editGroup(v.groupId(), true, category, false, null).isPresent()) {
+            if (labels.editGroup(CurrentUser.id(), v.groupId(), true, category, false, null).isPresent()) {
                 updated++;
             }
         }
@@ -645,7 +647,7 @@ public class McpTools {
 
     private Object label(JsonNode a) {
         long groupId = groupId(a);
-        TransactionView view = labels.editGroup(groupId, a.has("category"), text(a, "category"), a.has("label"), text(a, "label"))
+        TransactionView view = labels.editGroup(CurrentUser.id(), groupId, a.has("category"), text(a, "category"), a.has("label"), text(a, "label"))
                 .orElseThrow(() -> new ToolException("No transaction with groupId " + groupId));
         log.info("mcp label_transaction groupId={}", groupId);
         return Map.of("updated", true, "transaction", view);
@@ -664,7 +666,7 @@ public class McpTools {
             }
             parts.add(new TransactionView.Split(text(p, "category"), text(p, "name"), decimal(p, "amount")));
         }
-        TransactionView view = labels.splitGroup(groupId, parts)
+        TransactionView view = labels.splitGroup(CurrentUser.id(), groupId, parts)
                 .orElseThrow(() -> new ToolException("No transaction with groupId " + groupId));
         log.info("mcp split_transaction groupId={} parts={}", groupId, parts.size());
         return Map.of("updated", true, "transaction", view);

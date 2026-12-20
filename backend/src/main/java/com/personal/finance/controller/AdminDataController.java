@@ -8,6 +8,7 @@ import com.personal.finance.dto.Summary;
 import com.personal.finance.dto.TransactionView;
 import com.personal.finance.entity.Direction;
 import com.personal.finance.repository.FinancialTransactionRepository;
+import com.personal.finance.security.CurrentUser;
 import com.personal.finance.service.AnalyticsService;
 import com.personal.finance.service.TransactionQueryService;
 import java.math.BigDecimal;
@@ -61,7 +62,7 @@ public class AdminDataController {
         if (previousFrom != null && previousTo != null) {
             validate(previousFrom, previousTo);
         }
-        return analytics.summary(start, end, previousFrom, previousTo);
+        return analytics.summary(CurrentUser.id(), start, end, previousFrom, previousTo);
     }
 
     @GetMapping("/transactions")
@@ -83,7 +84,7 @@ public class AdminDataController {
         validate(start, end);
         int pageSize = Math.max(1, Math.min(size, 200));
 
-        List<TransactionView> inRange = loadRange(start, end);
+        List<TransactionView> inRange = loadRange(CurrentUser.id(), start, end);
         TreeSet<String> categories = new TreeSet<>();
         inRange.forEach(v -> v.partsByCategory().forEach(p -> categories.add(p.category())));
 
@@ -102,18 +103,18 @@ public class AdminDataController {
      * Every transaction dated in a range (at most 800 days) that passes the filters, in the requested order. Unlike the
      * dashboard lists, rows whose message arrived long after the transaction date (statement imports) are included.
      */
-    public List<TransactionView> filtered(LocalDate from, LocalDate to, Direction direction, String category, String source, String q,
+    public List<TransactionView> filtered(long userId, LocalDate from, LocalDate to, Direction direction, String category, String source, String q,
                                           BigDecimal minAmount, BigDecimal maxAmount, String sort, String order) {
         validate(from, to);
-        return applyFilters(loadRange(from, to, LATE_ARRIVAL_DAYS), direction, category, source, q, minAmount, maxAmount, sort, order);
+        return applyFilters(loadRange(userId, from, to, LATE_ARRIVAL_DAYS), direction, category, source, q, minAmount, maxAmount, sort, order);
     }
 
-    private List<TransactionView> loadRange(LocalDate start, LocalDate end) {
-        return loadRange(start, end, 0);
+    private List<TransactionView> loadRange(long userId, LocalDate start, LocalDate end) {
+        return loadRange(userId, start, end, 0);
     }
 
-    private List<TransactionView> loadRange(LocalDate start, LocalDate end, int lateArrivalDays) {
-        return transactions.list(
+    private List<TransactionView> loadRange(long userId, LocalDate start, LocalDate end, int lateArrivalDays) {
+        return transactions.list(userId,
                 start.minusDays(1).atStartOfDay(IST).toInstant(), end.plusDays(2L + lateArrivalDays).atStartOfDay(IST).toInstant(), MAX_GROUPS)
                 .stream().filter(v -> within(v, start, end)).toList();
     }
@@ -144,7 +145,7 @@ public class AdminDataController {
         LocalDate end = to != null ? to : today();
         LocalDate start = from != null ? from : end.minusDays(29);
         validate(start, end);
-        List<SpendLookup.Match> items = transactions.list(
+        List<SpendLookup.Match> items = transactions.list(CurrentUser.id(),
                         start.minusDays(1).atStartOfDay(IST).toInstant(), end.plusDays(2).atStartOfDay(IST).toInstant(), MAX_GROUPS)
                 .stream().filter(v -> within(v, start, end))
                 .map(v -> new SpendLookup.Match(v, matchedAmount(v, needle)))
@@ -170,8 +171,9 @@ public class AdminDataController {
 
     @GetMapping("/health")
     public DataHealth health() {
-        return new DataHealth(ledger.countGroups(), ledger.findMultiChannelGroupIds().size(), ledger.earliestEvent(),
-                counts(ledger.countBySource()), counts(ledger.countByBank()), Instant.now(clock));
+        long userId = CurrentUser.id();
+        return new DataHealth(ledger.countGroups(userId), ledger.findMultiChannelGroupIds(userId).size(), ledger.earliestEvent(userId),
+                counts(ledger.countBySource(userId)), counts(ledger.countByBank(userId)), Instant.now(clock));
     }
 
     private static List<Count> counts(List<Object[]> rows) {

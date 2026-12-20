@@ -28,10 +28,10 @@ public class AskService {
         this.clock = clock;
     }
 
-    public AskDtos.Response ask(AskDtos.Request request) {
+    public AskDtos.Response ask(long userId, AskDtos.Request request) {
         LocalDate today = LocalDate.now(clock.withZone(IST));
-        var all = transactions.list(
+        var all = transactions.list(userId,
                 today.minusDays(MAX_DAYS + 2L).atStartOfDay(IST).toInstant(), today.plusDays(2).atStartOfDay(IST).toInstant(), MAX_GROUPS);
-        return engine.ask(request, all, profiles.find().orElse(null), rates.coachDefaults());
+        return engine.ask(request, all, profiles.find(userId).orElse(null), rates.coachDefaults());
     }
 }

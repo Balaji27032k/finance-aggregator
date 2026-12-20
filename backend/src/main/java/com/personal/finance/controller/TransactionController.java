@@ -29,6 +29,6 @@ public class TransactionController {
                                @RequestParam(defaultValue = "200") int limit) {
         Instant start = from == null ? Instant.EPOCH : from.atStartOfDay().toInstant(ZoneOffset.UTC);
         Instant end = to == null ? Instant.parse("9999-01-01T00:00:00Z") : to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
-        return service.list(start, end, Math.max(1, Math.min(limit, MAX_LIMIT)));
+        return service.list(com.personal.finance.security.CurrentUser.id(), start, end, Math.max(1, Math.min(limit, MAX_LIMIT)));
     }
 }

@@ -1,6 +1,7 @@
 package com.personal.finance.controller;
 
 import com.personal.finance.dto.Profile;
+import com.personal.finance.security.CurrentUser;
 import com.personal.finance.service.ProfileService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,23 +21,23 @@ public class ProfileController {
 
     @GetMapping("/api/v1/profile")
     Profile deviceGet() {
-        return service.get();
+        return service.get(CurrentUser.id());
     }
 
     @PutMapping("/api/v1/profile")
     Profile devicePut(@Valid @RequestBody Profile profile) {
-        service.save(profile);
+        service.save(CurrentUser.id(), profile);
         return profile;
     }
 
     @GetMapping("/api/admin/profile")
     Profile adminGet() {
-        return service.get();
+        return service.get(CurrentUser.id());
     }
 
     @PutMapping("/api/admin/profile")
     Profile adminPut(@Valid @RequestBody Profile profile) {
-        service.save(profile);
+        service.save(CurrentUser.id(), profile);
         return profile;
     }
 }

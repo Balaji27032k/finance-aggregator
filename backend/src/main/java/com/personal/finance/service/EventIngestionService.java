@@ -53,10 +53,10 @@ public class EventIngestionService {
         this.clock = clock;
     }
 
-    public List<IngestResult> ingestBatch(Long deviceId, List<EventItem> items) {
+    public List<IngestResult> ingestBatch(Long userId, Long deviceId, List<EventItem> items) {
         List<IngestResult> results = new ArrayList<>(items.size());
         for (EventItem item : items) {
-            results.add(ingest(deviceId, item));
+            results.add(ingest(userId, deviceId, item));
         }
         return results;
     }
@@ -65,7 +65,7 @@ public class EventIngestionService {
      * Each event commits in its own transaction together with its outbox row. An event is only reported ACCEPTED
      * or DUPLICATE once the row is durably stored; a database outage surfaces as {@link ServiceUnavailableException}.
      */
-    public IngestResult ingest(Long deviceId, EventItem item) {
+    public IngestResult ingest(Long userId, Long deviceId, EventItem item) {
         if (item == null) {
             return IngestResult.rejected(null, "empty item");
         }
@@ -74,7 +74,7 @@ public class EventIngestionService {
             return IngestResult.rejected(item.localEventId(), invalid);
         }
         try {
-            return transactions.execute(status -> store(deviceId, item));
+            return transactions.execute(status -> store(userId, deviceId, item));
         } catch (DataIntegrityViolationException race) {
             // Another request stored the same event between our check and insert.
             return lookupDuplicate(deviceId, item).orElseThrow(() -> race);
@@ -89,7 +89,7 @@ public class EventIngestionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Event"));
     }
 
-    private IngestResult store(Long deviceId, EventItem item) {
+    private IngestResult store(Long userId, Long deviceId, EventItem item) {
         Optional<Long> existing = events.findIdBySource(deviceId, item.sourceType(), item.sourceEventId());
         if (existing.isPresent()) {
             return IngestResult.duplicate(item.localEventId(), existing.get());
@@ -99,9 +99,9 @@ public class EventIngestionService {
                 deviceId, item.localEventId(), item.sourceType(), item.sourceApplication(), item.sourceSender(),
                 item.sourceEventId(), item.eventTimestamp(), item.capturedTimestamp(), item.payloadHash(),
                 item.parserStatus(), item.parserVersion(), now));
-        FinancialTransaction row = new FinancialTransaction(saved.getId(), deviceId, item.sourceType(), item.transaction(),
+        FinancialTransaction row = new FinancialTransaction(saved.getId(), deviceId, userId, item.sourceType(), item.transaction(),
                 item.eventTimestamp(), now);
-        var match = matcher.find(item.transaction().direction(), item.transaction().amount(),
+        var match = matcher.find(userId, item.transaction().direction(), item.transaction().amount(),
                 item.transaction().referenceNo(), item.sourceType(), item.eventTimestamp(), item.transaction().counterparty());
         match.ifPresent(m -> row.joinGroup(m.groupId(), m.basis()));
         FinancialTransaction stored = ledger.saveAndFlush(row);

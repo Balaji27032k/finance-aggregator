@@ -24,8 +24,12 @@ final class TestSupport {
     }
 
     static Device register(MockMvc mvc) throws Exception {
+        return registerWith(mvc, PAIRING_CODE);
+    }
+
+    static Device registerWith(MockMvc mvc, String pairingCode) throws Exception {
         String body = mvc.perform(post("/api/v1/devices/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"pairingCode\":\"" + PAIRING_CODE + "\",\"deviceName\":\"test phone\",\"appVersion\":\"0.1\"}"))
+                        .content("{\"pairingCode\":\"" + pairingCode + "\",\"deviceName\":\"test phone\",\"appVersion\":\"0.1\"}"))
                 .andReturn().getResponse().getContentAsString();
         Number id = JsonPath.read(body, "$.deviceId");
         return new Device(id.longValue(), JsonPath.read(body, "$.deviceToken"));
