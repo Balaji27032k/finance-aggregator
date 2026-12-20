@@ -12,6 +12,8 @@ The backend serves a [Model Context Protocol](https://modelcontextprotocol.io) e
 | `spend_on` | read | How much went on one thing ("tea"), counting only the matching share of split payments |
 | `list_categories` | read | Built-in and in-use category names |
 | `get_data_health` | read | Counts and latest timestamps per source and bank |
+| `get_net_worth` | read | Latest balance of every bank account seen in messages plus accounts entered by hand, the total, month-by-month history, and a check that flags a likely missing account |
+| `set_account_balance` | write | Record the balance of an account the messages cannot show (for example Post Office Savings); creates the account the first time |
 | `get_money_profile` | read | Goals, safety net, holdings, loans, rate assumptions |
 | `get_market_rates` | read | Cached interest rates |
 | `list_needs_review` | read | Payments with no payee name or only a generic category (Other, P2P transfer, Money received), biggest first, that you have not labelled |

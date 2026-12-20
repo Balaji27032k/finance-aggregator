@@ -214,6 +214,27 @@ class McpApiTest extends AdminTestBase {
     }
 
     @Test
+    void aChatbotCanRecordAnAccountBalanceAndSeeNetWorth() throws Exception {
+        JsonNode created = data(call("set_account_balance", "{\"name\":\"ZZ Chat Post Office\",\"kind\":\"POST_OFFICE_SAVINGS\",\"balance\":12000}"));
+        assertThat(created.get("created").asBoolean()).isTrue();
+        JsonNode again = data(call("set_account_balance", "{\"name\":\"zz chat post office\",\"balance\":15000.25}"));
+        assertThat(again.get("created").asBoolean()).isFalse();
+        assertThat(again.get("accountId").asLong()).isEqualTo(created.get("accountId").asLong());
+
+        JsonNode worth = data(call("get_net_worth", "{\"months\":3}"));
+        boolean listed = false;
+        for (JsonNode line : worth.get("accounts")) {
+            if ("ZZ Chat Post Office".equals(line.get("name").asString())) {
+                listed = true;
+                assertThat(line.get("balance").decimalValue()).isEqualByComparingTo("15000.25");
+            }
+        }
+        assertThat(listed).isTrue();
+        assertThat(worth.get("history").size()).isEqualTo(3);
+        assertThat(call("set_account_balance", "{\"name\":\"x\"}").get("isError").asBoolean()).isTrue();
+    }
+
+    @Test
     void badArgumentsComeBackAsToolErrorsTheModelCanFix() throws Exception {
         assertThat(call("search_transactions", "{\"from\":\"yesterday\"}").get("isError").asBoolean()).isTrue();
         assertThat(call("search_transactions", "{\"from\":\"2026-11-30\",\"to\":\"2026-10-01\"}").get("isError").asBoolean()).isTrue();

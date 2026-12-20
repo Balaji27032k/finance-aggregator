@@ -125,6 +125,27 @@ export interface TxnQuery {
   size?: number;
 }
 
+export interface AccountLine {
+  key: string | null;
+  id: number | null;
+  name: string;
+  kind: string;
+  source: 'AUTO' | 'MANUAL';
+  balance: number | null;
+  asOf: string | null;
+  included: boolean;
+}
+export interface NetWorthPoint { date: string; total: number; fromMessages: number; entered: number }
+export interface OwnTransferGap { from: string; to: string; sent: number; received: number; notReceived: number; hint: string | null }
+export interface NetWorth {
+  total: number;
+  fromMessages: number;
+  entered: number;
+  accounts: AccountLine[];
+  history: NetWorthPoint[];
+  ownTransfers: OwnTransferGap;
+}
+
 type UnauthorizedListener = () => void;
 let onUnauthorized: UnauthorizedListener = () => {};
 export function setUnauthorizedListener(listener: UnauthorizedListener) {
@@ -163,6 +184,8 @@ function query(params: Record<string, string | number | undefined>): string {
   return search.toString();
 }
 
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
 export const api = {
   me: () => request<{ username: string }>('/api/admin/me'),
   login: (username: string, password: string) =>
@@ -176,6 +199,16 @@ export const api = {
     request<Summary>(`/api/admin/summary?${query({ from, to, previousFrom: previous?.from, previousTo: previous?.to })}`),
   transactions: (q: TxnQuery) => request<TxnPage>(`/api/admin/transactions?${query({ ...q })}`),
   health: () => request<Health>('/api/admin/health'),
+  networth: (months = 12) => request<NetWorth>(`/api/admin/networth?months=${months}`),
+  addAccount: (body: { name: string; kind: string; balance: number; asOf?: string }) =>
+    request<NetWorth>('/api/admin/accounts', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) }),
+  setAccountBalance: (id: number, balance: number, asOf?: string) =>
+    request<NetWorth>(`/api/admin/accounts/${id}/balance`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ balance, asOf }) }),
+  updateAccount: (id: number, body: { name?: string; kind?: string; includeInNetWorth?: boolean }) =>
+    request<NetWorth>(`/api/admin/accounts/${id}`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(body) }),
+  archiveAccount: (id: number) => request<NetWorth>(`/api/admin/accounts/${id}`, { method: 'DELETE' }),
+  setFoundAccountIncluded: (key: string, included: boolean) =>
+    request<NetWorth>('/api/admin/accounts/auto/included', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ key, included }) }),
   spend: (term: string, from: string, to: string) => request<SpendLookup>(`/api/admin/spend?${query({ term, from, to })}`),
   ask: (question: string, history: AskTurn[]) =>
     request<AskReply>('/api/admin/ask', {
