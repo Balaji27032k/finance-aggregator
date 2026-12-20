@@ -26,6 +26,8 @@ export interface Txn {
   label: string | null;
   sources: Source[];
   splits: { category: string; name: string | null; amount: number }[];
+  /** USER: you chose it. LEARNED: copied from how you labelled the same payee before. AUTO: the built-in rules. */
+  categorySource?: 'USER' | 'LEARNED' | 'AUTO';
 }
 
 export interface AskTotals { total: number; count: number }

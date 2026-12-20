@@ -121,11 +121,7 @@ public class AnalyticsService {
     }
 
     private static String payeeKey(String name) {
-        if (name == null || name.isBlank()) {
-            return "unknown";
-        }
-        List<String> words = java.util.Arrays.stream(name.toLowerCase(Locale.ROOT).split("[^a-z0-9]+")).filter(w -> w.length() >= 3).limit(3).toList();
-        return words.isEmpty() ? name.trim().toLowerCase(Locale.ROOT) : String.join(" ", words);
+        return Payees.key(name);
     }
 
     private static BigDecimal sum(List<TransactionView> list, Direction d) {

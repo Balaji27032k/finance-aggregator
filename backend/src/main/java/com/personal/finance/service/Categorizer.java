@@ -4,6 +4,7 @@ import com.personal.finance.entity.Direction;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Display-only labels derived from the payee and note as they were received; nothing is stored or renamed. */
@@ -15,6 +16,8 @@ public final class Categorizer {
     public static final String INVESTMENTS = "Investments";
     /** Moves between the person's own accounts are left out of spending and income. */
     public static final String OWN_TRANSFER = "Own transfer";
+    /** Categories the automatic rules fall back on when they could not tell what a payment was. */
+    public static final Set<String> GENERIC = Set.of("Other", "P2P transfer", "Money received");
 
     static {
         RULES.put("Investments", p("groww|zerodha|angel|indmoney|upstox|mutual fund|\\bsip\\b|\\bnse\\b|\\bbse\\b|axis mf|nippon"));

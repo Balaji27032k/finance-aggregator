@@ -19,9 +19,11 @@ import org.springframework.stereotype.Service;
 public class TransactionQueryService {
 
     private final FinancialTransactionRepository ledger;
+    private final PayeeMemory memory;
 
-    public TransactionQueryService(FinancialTransactionRepository ledger) {
+    public TransactionQueryService(FinancialTransactionRepository ledger, PayeeMemory memory) {
         this.ledger = ledger;
+        this.memory = memory;
     }
 
     public List<TransactionView> list(Instant from, Instant to, int limit) {
@@ -33,7 +35,15 @@ public class TransactionQueryService {
         for (FinancialTransaction t : ledger.findByGroupIdIn(ids)) {
             byGroup.computeIfAbsent(t.getGroupId(), k -> new ArrayList<>()).add(t);
         }
-        return ids.stream().map(byGroup::get).filter(rows -> rows != null).map(TransactionQueryService::merge).toList();
+        return ids.stream().map(byGroup::get).filter(rows -> rows != null).map(TransactionQueryService::merge).map(this::learn).toList();
+    }
+
+    /** A payment the rules could only call generic takes the category the owner has repeatedly chosen for that payee. */
+    private TransactionView learn(TransactionView v) {
+        if (!"AUTO".equals(v.categorySource()) || !Categorizer.GENERIC.contains(v.category())) {
+            return v;
+        }
+        return memory.categoryFor(v.direction(), v.counterparty()).map(c -> v.withCategory(c, "LEARNED")).orElse(v);
     }
 
     /** E-mail first (it carries the payee and your remark), then SMS, then notifications. Values are used as received. */
@@ -59,7 +69,8 @@ public class TransactionQueryService {
                 pick(ordered, FinancialTransaction::getReferenceNo), pick(ordered, FinancialTransaction::getBalanceAfter),
                 note, category, pick(ordered, FinancialTransaction::getUserLabel), sources,
                 first.getDirection() == com.personal.finance.entity.Direction.DEBIT
-                        ? Splits.decode(pick(ordered, FinancialTransaction::getUserSplits), first.getAmount()) : List.of());
+                        ? Splits.decode(pick(ordered, FinancialTransaction::getUserSplits), first.getAmount()) : List.of(),
+                userCategory != null ? "USER" : "AUTO");
     }
 
     private static int rank(SourceType type) {

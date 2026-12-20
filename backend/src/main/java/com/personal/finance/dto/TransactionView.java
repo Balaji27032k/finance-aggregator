@@ -24,7 +24,23 @@ public record TransactionView(
         String category,
         String label,
         List<Source> sources,
-        List<Split> splits) {
+        List<Split> splits,
+        /** USER when the person chose the category, LEARNED when it was copied from how they labelled the same payee, else AUTO. */
+        String categorySource) {
+
+    public TransactionView(Long groupId, Direction direction, BigDecimal amount, String currency, LocalDate transactionDate,
+                           Instant eventTimestamp, String counterparty, String counterpartyAccountLast4, String accountLast4,
+                           String paymentMode, String referenceNo, BigDecimal balanceAfter, String note, String category,
+                           String label, List<Source> sources, List<Split> splits) {
+        this(groupId, direction, amount, currency, transactionDate, eventTimestamp, counterparty, counterpartyAccountLast4,
+                accountLast4, paymentMode, referenceNo, balanceAfter, note, category, label, sources, splits, "AUTO");
+    }
+
+    public TransactionView withCategory(String newCategory, String source) {
+        return new TransactionView(groupId, direction, amount, currency, transactionDate, eventTimestamp, counterparty,
+                counterpartyAccountLast4, accountLast4, paymentMode, referenceNo, balanceAfter, note, newCategory, label,
+                sources, splits, source);
+    }
 
     public record Source(String type, String bankCode) {
     }

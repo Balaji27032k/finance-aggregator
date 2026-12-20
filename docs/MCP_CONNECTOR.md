@@ -14,10 +14,15 @@ The backend serves a [Model Context Protocol](https://modelcontextprotocol.io) e
 | `get_data_health` | read | Counts and latest timestamps per source and bank |
 | `get_money_profile` | read | Goals, safety net, holdings, loans, rate assumptions |
 | `get_market_rates` | read | Cached interest rates |
+| `list_needs_review` | read | Payments with no payee name or only a generic category (Other, P2P transfer, Money received), biggest first, that you have not labelled |
 | `label_transaction` | write | Set or clear the category and/or description of one transaction |
+| `label_transactions` | write | The same for up to 50 transactions in one call |
+| `categorize_by_payee` | write | Give every payment to a payee one category (for example all Swiggy as Food & drinks); a dry run by default that only reports what would change |
 | `split_transaction` | write | Split one payment across 2-6 categories (must add up to the amount) |
 
-Set `MCP_WRITES_ENABLED=false` to remove the two write tools.
+Set `MCP_WRITES_ENABLED=false` to remove the write tools.
+
+**Learned categories.** When you have labelled at least two payments to the same payee with the same category (and at least 80% of your labels for that payee agree), the server gives your other unlabelled payments to that payee the same category if the built-in rules could only say Other, P2P transfer or Money received. Each transaction reports `categorySource`: `USER` (you chose it), `LEARNED` (copied from your earlier labels) or `AUTO` (built-in rules). Labelling something differently changes what is learned within about a minute.
 
 **Export details.** `export_transactions` defaults to the earliest stored transaction through today, and returns `columns`, `rows`, `total`, `totalDebit` and `totalCredit` on every page. Pages are capped at 500 rows or about 100,000 characters, whichever comes first. The cursor carries the filters, so later calls need only `cursor`. Pages are position-based, so if data is imported while an export is in progress (for example a statement with old dates), start the export again for a consistent copy. The backend loads at most 10,000 transactions per date window, so once the history grows well beyond that, export in narrower `from`/`to` ranges.
 

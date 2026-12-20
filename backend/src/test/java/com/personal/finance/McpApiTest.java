@@ -165,6 +165,55 @@ class McpApiTest extends AdminTestBase {
     }
 
     @Test
+    void theServerLearnsHowAPayeeIsLabelledAndHelpsClearTheReviewQueue() throws Exception {
+        Device device = register(mvc);
+        String[] amounts = {"21.00", "22.00", "23.00", "24.00"};
+        for (int i = 0; i < amounts.length; i++) {
+            mvc.perform(ingest(device, event("learn-" + i, uniqueSourceId(), amounts[i], "ZZ Mentor Joy"))).andExpect(status().isOk());
+        }
+        String range = "\"from\":\"2026-10-01\",\"to\":\"2026-11-30\"";
+
+        // Nothing is labelled yet: all four show up for review.
+        JsonNode queue = data(call("list_needs_review", "{" + range + ",\"limit\":100}"));
+        long before = queue.get("totalNeedingReview").asLong();
+        java.util.List<Long> ids = new java.util.ArrayList<>();
+        queue.get("items").forEach(i -> {
+            if ("ZZ Mentor Joy".equals(i.get("counterparty").asString())) {
+                ids.add(i.get("groupId").asLong());
+            }
+        });
+        assertThat(ids).hasSize(4);
+
+        // A dry run changes nothing.
+        JsonNode dry = data(call("categorize_by_payee", "{\"payee\":\"mentor joy\",\"category\":\"Tuition\"," + range + "}"));
+        assertThat(dry.get("dryRun").asBoolean()).isTrue();
+        assertThat(dry.get("matched").asInt()).isEqualTo(4);
+        assertThat(data(call("list_needs_review", "{" + range + ",\"limit\":100}")).get("totalNeedingReview").asLong()).isEqualTo(before);
+
+        // The owner labels two of them; the server then applies it to the rest.
+        JsonNode bulk = data(call("label_transactions", "{\"items\":[{\"groupId\":" + ids.get(0) + ",\"category\":\"Tuition\"},"
+                + "{\"groupId\":" + ids.get(1) + ",\"category\":\"Tuition\"},{\"groupId\":999999999,\"category\":\"X\"}]}"));
+        assertThat(bulk.get("updated").asInt()).isEqualTo(2);
+        assertThat(bulk.get("results").get(2).get("ok").asBoolean()).isFalse();
+        JsonNode learned = data(call("search_transactions", "{" + range + ",\"query\":\"zz mentor joy\"}"));
+        assertThat(learned.get("total").asInt()).isEqualTo(4);
+        learned.get("items").forEach(i -> assertThat(i.get("category").asString()).isEqualTo("Tuition"));
+        long sources = 0;
+        for (JsonNode i : learned.get("items")) {
+            sources += "LEARNED".equals(i.get("categorySource").asString()) ? 1 : 0;
+        }
+        assertThat(sources).isEqualTo(2);
+
+        // The review queue now has only what is still unexplained.
+        assertThat(data(call("list_needs_review", "{" + range + ",\"limit\":100}")).get("totalNeedingReview").asLong()).isEqualTo(before - 4);
+
+        // Applying a category to a payee changes the unlabelled ones and leaves hand-labelled ones alone.
+        JsonNode applied = data(call("categorize_by_payee", "{\"payee\":\"mentor joy\",\"category\":\"Coaching\",\"dryRun\":false," + range + "}"));
+        assertThat(applied.get("matched").asInt()).isEqualTo(2);
+        assertThat(applied.get("updated").asInt()).isEqualTo(2);
+    }
+
+    @Test
     void badArgumentsComeBackAsToolErrorsTheModelCanFix() throws Exception {
         assertThat(call("search_transactions", "{\"from\":\"yesterday\"}").get("isError").asBoolean()).isTrue();
         assertThat(call("search_transactions", "{\"from\":\"2026-11-30\",\"to\":\"2026-10-01\"}").get("isError").asBoolean()).isTrue();

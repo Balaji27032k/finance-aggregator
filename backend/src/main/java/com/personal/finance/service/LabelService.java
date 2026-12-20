@@ -18,9 +18,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class LabelService {
 
     private final FinancialTransactionRepository ledger;
+    private final PayeeMemory memory;
 
-    public LabelService(FinancialTransactionRepository ledger) {
+    public LabelService(FinancialTransactionRepository ledger, PayeeMemory memory) {
         this.ledger = ledger;
+        this.memory = memory;
     }
 
     /** Events the server has not received yet are reported back so the phone can try again after uploading them. */
@@ -36,6 +38,7 @@ public class LabelService {
                 updated++;
             }
         }
+        memory.invalidate();
         return new LabelItem.Result(updated, missing);
     }
 
@@ -52,6 +55,7 @@ public class LabelService {
         String newCategory = setCategory ? bounded(category, 40, "category") : current(rows, FinancialTransaction::getUserCategory);
         String newLabel = setLabel ? bounded(label, 100, "label") : current(rows, FinancialTransaction::getUserLabel);
         ledger.applyLabelToGroup(groupId, newCategory, newLabel, current(rows, FinancialTransaction::getUserSplits));
+        memory.invalidate();
         return Optional.of(TransactionQueryService.merge(rowsOf(groupId)));
     }
 

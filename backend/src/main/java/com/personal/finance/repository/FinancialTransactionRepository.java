@@ -63,6 +63,11 @@ public interface FinancialTransactionRepository extends JpaRepository<FinancialT
     @Query("select count(distinct t.groupId) from FinancialTransaction t")
     long countGroups();
 
+    @Query("select t.counterparty, t.direction, t.userCategory, count(t) from FinancialTransaction t "
+            + "where t.userCategory is not null and t.counterparty is not null "
+            + "group by t.counterparty, t.direction, t.userCategory")
+    List<Object[]> countUserCategoriesByPayee();
+
     @Query("select min(t.eventTimestamp) from FinancialTransaction t")
     Instant earliestEvent();
 
