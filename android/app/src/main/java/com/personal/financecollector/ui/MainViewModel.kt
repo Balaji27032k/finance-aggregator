@@ -298,9 +298,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** Adds the accounts listed in the optional local file assets/my_accounts.txt ("Bank name,last digits" per line), once. */
+    /**
+     * Adds the accounts listed in the optional local file assets/my_accounts.txt ("Bank name,last digits" per line), once.
+     * Only for the owner's own debug builds: the file lives in src/debug/assets, so release builds never contain it,
+     * and a release build never reads it even if someone adds one.
+     */
     private suspend fun seedAccounts() {
-        if (prefs.getBoolean("accounts_seeded", false)) return
+        val debuggable = (getApplication<Application>().applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!debuggable || prefs.getBoolean("accounts_seeded", false)) return
         val lines = try {
             getApplication<Application>().assets.open("my_accounts.txt").bufferedReader().use { it.readLines() }
         } catch (_: java.io.IOException) {
