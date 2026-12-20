@@ -46,7 +46,7 @@ public class OAuthController {
     private static final Duration ACCESS_TTL = Duration.ofHours(1);
     private static final Duration REFRESH_TTL = Duration.ofDays(30);
     private static final Duration CLIENT_TTL = Duration.ofDays(730);
-    private static final int MAX_REDIRECTS = 5;
+    private static final int MAX_REDIRECTS = 20;
     private static final String FORM_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; "
             + "form-action 'self' https: http://localhost:* http://127.0.0.1:*";
 
@@ -130,12 +130,20 @@ public class OAuthController {
             return error(HttpStatus.BAD_REQUEST, "invalid_redirect_uri", "Give 1 to " + MAX_REDIRECTS + " redirect_uris");
         }
         List<String> redirects = new java.util.ArrayList<>();
+        List<String> ignored = new java.util.ArrayList<>();
         for (JsonNode u : uris) {
-            if (!u.isString() || !acceptableRedirect(u.asString())) {
-                return error(HttpStatus.BAD_REQUEST, "invalid_redirect_uri",
-                        "Redirect addresses must be https, or http on localhost, without a fragment");
+            if (u.isString() && acceptableRedirect(u.asString())) {
+                redirects.add(u.asString());
+            } else {
+                ignored.add(u.isString() ? describe(u.asString()) : "(not a string)");
             }
-            redirects.add(u.asString());
+        }
+        if (!ignored.isEmpty()) {
+            log.warn("oauth register: ignored {} unacceptable redirect address(es): {}", ignored.size(), ignored);
+        }
+        if (redirects.isEmpty()) {
+            return error(HttpStatus.BAD_REQUEST, "invalid_redirect_uri",
+                    "Redirect addresses must be https, or http on localhost, without a fragment");
         }
         String name = cleanName(in.get("client_name"));
         String clientId = tokens.issue(OAuthTokens.CLIENT, CLIENT_TTL, Map.of("name", name, "uris", redirects));
@@ -159,8 +167,18 @@ public class OAuthController {
         return name.length() > 80 ? name.substring(0, 80) : name;
     }
 
+    /** Scheme and host only, so a rejected address can be diagnosed from the logs without logging query strings. */
+    private static String describe(String uri) {
+        try {
+            URI u = new URI(uri);
+            return u.getScheme() + "://" + u.getHost() + " (" + uri.length() + " chars" + (u.getFragment() != null ? ", fragment" : "") + ")";
+        } catch (java.net.URISyntaxException e) {
+            return "(unparseable, " + uri.length() + " chars)";
+        }
+    }
+
     static boolean acceptableRedirect(String uri) {
-        if (uri.length() > 300) {
+        if (uri.length() > 600) {
             return false;
         }
         try {

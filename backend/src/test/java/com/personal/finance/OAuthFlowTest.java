@@ -107,6 +107,15 @@ class OAuthFlowTest extends AdminTestBase {
     }
 
     @Test
+    void registrationKeepsGoodAddressesWhenAnAppAlsoListsUnusableOnes() throws Exception {
+        mvc.perform(post("/oauth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"redirect_uris\":[\"com.example.app:/cb\",\"https://chat.example/cb\",\"http://evil.example/cb\"]}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.redirect_uris.length()").value(1))
+                .andExpect(jsonPath("$.redirect_uris[0]").value("https://chat.example/cb"));
+    }
+
+    @Test
     void theOwnerApprovesAndTheChatbotGetsWorkingTokens() throws Exception {
         String clientId = register();
 
