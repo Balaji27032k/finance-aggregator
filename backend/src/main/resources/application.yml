@@ -4,8 +4,8 @@ spring:
   profiles:
     default: local
     group:
-      local: mysql,dotenv
-      prod: mysql
+      local: postgres,dotenv
+      prod: postgres
   jpa:
     open-in-view: false
     hibernate:

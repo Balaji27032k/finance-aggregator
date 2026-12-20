@@ -28,7 +28,7 @@ class AppPropertiesValidationTest {
 
     @Test
     void aMissingEnvironmentVariableStopsStartupInsteadOfBecomingTheSecret() {
-        // Same placeholder form as application-mysql.yml, with the variable absent.
+        // Same placeholder form as application-postgres.yml, with the variable absent.
         runner.withPropertyValues(
                         "app.security.pairing-code=${NO_SUCH_PAIRING_VARIABLE:}",
                         "app.security.payload-encryption-key=${NO_SUCH_KEY_VARIABLE:}")

@@ -1,4 +1,4 @@
-# Database Design (MySQL, Flyway-managed)
+# Database Design (PostgreSQL, Flyway-managed)
 
 Money: `DECIMAL(19,4)`. Timestamps: UTC `DATETIME(3)`. Single-user; no tenant column.
 

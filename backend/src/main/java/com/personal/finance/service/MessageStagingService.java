@@ -18,8 +18,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class MessageStagingService {
 
-    private static final String INSERT = "INSERT IGNORE INTO message_staging (device_id, channel, external_id, sender, "
-            + "subject, received_at, body, body_truncated, labels, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String INSERT =     "INSERT INTO message_staging (device_id, channel, external_id, sender, "
+                + "subject, received_at, body, body_truncated, labels, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                + "ON CONFLICT DO NOTHING";
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;

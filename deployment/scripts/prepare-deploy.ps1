@@ -14,13 +14,13 @@ try { & $mvn -B -q -DskipTests package; if ($LASTEXITCODE -ne 0) { throw 'Maven 
 Copy-Item (Get-ChildItem "$root\backend\target\finance-aggregator-backend-*.jar" | Where-Object { $_.Name -notmatch 'plain' } | Select-Object -First 1).FullName "$out\app.jar"
 
 # Server env file: same values as the local .env, with server paths. The encryption key must stay identical.
-$keep = 'DB_HOST','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD','DB_TRUSTSTORE_PASSWORD','DEVICE_PAIRING_CODE','PAYLOAD_ENCRYPTION_KEY'
+$keep = 'DB_HOST','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD','DEVICE_PAIRING_CODE','PAYLOAD_ENCRYPTION_KEY'
 $lines = foreach ($line in Get-Content "$root\.env") {
     if ($line -match '^([A-Z_]+)=(.*)$' -and $keep -contains $Matches[1]) { $line }
 }
-$lines += 'DB_TRUSTSTORE_PATH=/etc/finance-aggregator/secrets/aiven-ca.p12'
+$lines += 'DB_SSL_ROOT_CERT=/etc/finance-aggregator/secrets/aiven-ca.pem'
 Set-Content "$out\env" $lines -Encoding ascii
-Copy-Item "$root\secrets\aiven-ca.p12" "$out\aiven-ca.p12"
+Copy-Item "$root\secrets\aiven-ca.pem" "$out\aiven-ca.pem"
 Copy-Item "$root\deployment\oracle-cloud\*" $out -Include 'Caddyfile.template','finance-backend.service','setup-server.sh'
 # Linux needs LF line endings; a CR at the end of a systemd value breaks the unit.
 foreach ($f in 'Caddyfile.template','finance-backend.service','setup-server.sh','env') {

@@ -8,6 +8,11 @@ local.properties
 google-services.json
 secrets/
 
+# Local database credentials (never commit)
+/db
+/db creds.txt
+/dbcreds.txt
+
 # Backend
 backend/target/
 *.log
