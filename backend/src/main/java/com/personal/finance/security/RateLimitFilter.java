@@ -17,6 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final int CLEANUP_THRESHOLD = 10_000;
+    private static final int OAUTH_CLIENT_LIMIT = 30;
 
     private record Window(long minute, int count) {
     }
@@ -34,7 +35,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !(request.getRequestURI().startsWith("/api/") || McpTokenFilter.PATH.equals(request.getRequestURI()));
+        String uri = request.getRequestURI();
+        return !(uri.startsWith("/api/") || uri.startsWith("/oauth/") || McpTokenFilter.PATH.equals(uri));
     }
 
     @Override
@@ -47,6 +49,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 : auth != null && auth.getPrincipal() instanceof McpPrincipal ? "mcp"
                 : device ? "admin" : "ip:" + request.getRemoteAddr();
         int limit = device ? deviceLimit : anonymousLimit;
+        if (request.getRequestURI().startsWith("/oauth/")) {
+            // Password attempts stay strict; the chatbot's own registration and token calls get more room.
+            boolean passwordAttempt = "POST".equals(request.getMethod()) && "/oauth/authorize".equals(request.getRequestURI());
+            key = (passwordAttempt ? "oauth-login:" : "oauth:") + request.getRemoteAddr();
+            limit = passwordAttempt ? anonymousLimit : Math.max(anonymousLimit, OAUTH_CLIENT_LIMIT);
+        }
 
         long nowSeconds = clock.instant().getEpochSecond();
         long minute = nowSeconds / 60;

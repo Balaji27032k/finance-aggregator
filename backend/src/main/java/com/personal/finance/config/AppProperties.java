@@ -12,7 +12,7 @@ import org.springframework.validation.annotation.Validated;
 public record AppProperties(@Valid Security security, @Valid RateLimit rateLimit, Admin admin, Mcp mcp) {
 
     /** Connector for AI chatbots (/mcp). Disabled unless the access token is at least 32 characters. */
-    public record Mcp(String accessToken, Boolean writesEnabled) {
+    public record Mcp(String accessToken, Boolean writesEnabled, String publicUrl) {
         public static final int MIN_TOKEN_LENGTH = 32;
 
         public boolean enabled() {

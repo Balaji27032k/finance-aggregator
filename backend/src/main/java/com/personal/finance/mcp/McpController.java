@@ -1,11 +1,13 @@
 package com.personal.finance.mcp;
 
+import com.personal.finance.security.McpPrincipal;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -44,6 +46,8 @@ public class McpController {
 
     @PostMapping("/mcp")
     public ResponseEntity<String> handle(@RequestBody String body) {
+        boolean mayWrite = SecurityContextHolder.getContext().getAuthentication() != null
+                && SecurityContextHolder.getContext().getAuthentication().getPrincipal() instanceof McpPrincipal p && p.writes();
         JsonNode root;
         try {
             root = mapper.readTree(body);
@@ -56,19 +60,19 @@ public class McpController {
             }
             ArrayNode answers = mapper.createArrayNode();
             for (JsonNode message : root) {
-                ObjectNode answer = answer(message);
+                ObjectNode answer = answer(message, mayWrite);
                 if (answer != null) {
                     answers.add(answer);
                 }
             }
             return answers.isEmpty() ? ResponseEntity.accepted().build() : json(HttpStatus.OK, answers);
         }
-        ObjectNode answer = answer(root);
+        ObjectNode answer = answer(root, mayWrite);
         return answer == null ? ResponseEntity.accepted().build() : json(HttpStatus.OK, answer);
     }
 
     /** Null for notifications and for replies to requests this server never sends. */
-    private ObjectNode answer(JsonNode message) {
+    private ObjectNode answer(JsonNode message, boolean mayWrite) {
         if (!message.isObject() || !"2.0".equals(string(message.get("jsonrpc")))) {
             return error(null, INVALID_REQUEST, "Not a JSON-RPC 2.0 message");
         }
@@ -85,8 +89,8 @@ public class McpController {
             return switch (method) {
                 case "initialize" -> result(id, initialize(params));
                 case "ping" -> result(id, mapper.createObjectNode());
-                case "tools/list" -> result(id, toolList());
-                case "tools/call" -> toolCall(id, params);
+                case "tools/list" -> result(id, toolList(mayWrite));
+                case "tools/call" -> toolCall(id, params, mayWrite);
                 default -> error(id, METHOD_NOT_FOUND, "Method not found: " + method);
             };
         } catch (RuntimeException e) {
@@ -105,21 +109,21 @@ public class McpController {
         return out;
     }
 
-    private ObjectNode toolList() {
+    private ObjectNode toolList(boolean mayWrite) {
         ObjectNode out = mapper.createObjectNode();
         ArrayNode list = out.putArray("tools");
-        tools.definitions().forEach(list::add);
+        tools.definitions(mayWrite).forEach(list::add);
         return out;
     }
 
-    private ObjectNode toolCall(JsonNode id, JsonNode params) {
+    private ObjectNode toolCall(JsonNode id, JsonNode params, boolean mayWrite) {
         String name = params == null ? null : string(params.get("name"));
         if (name == null) {
             return error(id, INVALID_PARAMS, "Missing tool name");
         }
         ObjectNode out = mapper.createObjectNode();
         try {
-            String text = tools.call(name, params.get("arguments"));
+            String text = tools.call(name, params.get("arguments"), mayWrite);
             log.info("mcp tools/call tool={} ok=true", name);
             content(out, text, false);
         } catch (McpTools.UnknownToolException e) {

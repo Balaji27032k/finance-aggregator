@@ -1,5 +1,7 @@
 package com.personal.finance.config;
 
+import com.personal.finance.oauth.OAuthTokens;
+import com.personal.finance.oauth.PublicUrl;
 import com.personal.finance.repository.SyncDeviceRepository;
 import com.personal.finance.security.AdminSessionFilter;
 import com.personal.finance.security.AdminSessions;
@@ -32,10 +34,10 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SyncDeviceRepository devices, AppProperties properties,
-                                            Clock clock, AdminSessions adminSessions) throws Exception {
+                                            Clock clock, AdminSessions adminSessions, OAuthTokens oauth, PublicUrl publicUrl) throws Exception {
         DeviceTokenFilter tokenFilter = new DeviceTokenFilter(devices);
         AppProperties.Mcp mcp = properties.mcp();
-        McpTokenFilter mcpFilter = new McpTokenFilter(mcp != null && mcp.enabled() ? mcp.accessToken() : null);
+        McpTokenFilter mcpFilter = new McpTokenFilter(mcp != null && mcp.enabled() ? mcp.accessToken() : null, oauth, publicUrl);
         AdminSessionFilter adminFilter = new AdminSessionFilter(adminSessions);
         RateLimitFilter rateLimitFilter = new RateLimitFilter(
                 properties.rateLimit().anonymousPerMinute(), properties.rateLimit().devicePerMinute(), clock);
@@ -50,6 +52,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/devices/register").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/admin/login").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/.well-known/**").permitAll()
+                        .requestMatchers("/oauth/authorize").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/oauth/token", "/oauth/register").permitAll()
                         .requestMatchers(McpTokenFilter.PATH).hasRole("MCP")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/**").hasRole("DEVICE")
@@ -60,7 +65,11 @@ public class SecurityConfig {
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((request, response, ex) -> {
                             if (McpTokenFilter.PATH.equals(request.getRequestURI())) {
-                                response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+                                String challenge = "Bearer";
+                                if (oauth.enabled() && properties.admin() != null && properties.admin().configured()) {
+                                    challenge += " resource_metadata=\"" + publicUrl.base(request) + "/.well-known/oauth-protected-resource\"";
+                                }
+                                response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge);
                             }
                             problem(response, HttpStatus.UNAUTHORIZED);
                         })

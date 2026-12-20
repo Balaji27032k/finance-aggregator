@@ -19,13 +19,30 @@ The backend serves a [Model Context Protocol](https://modelcontextprotocol.io) e
 Set `MCP_WRITES_ENABLED=false` to remove the two write tools.
 
 ## Security model
-- `/mcp` accepts only `Authorization: Bearer <MCP_ACCESS_TOKEN>`. The token is separate from the admin login and from phone tokens; none of those open `/mcp`, and this token opens nothing else.
+- `/mcp` accepts only `Authorization: Bearer ...` with either the static `MCP_ACCESS_TOKEN` or an OAuth access token issued by this server (see "OAuth sign-in" below). These are separate from the admin login and from phone tokens; none of those open `/mcp`, and these tokens open nothing else.
 - The connector is off unless `MCP_ACCESS_TOKEN` is at least 32 characters.
 - Wrong or missing tokens get 401 and count against the per-IP anonymous rate limit (5 per minute). Valid calls share a 300 per minute limit.
 - Everything a tool returns is sent to the chatbot's provider (Google, xAI, Anthropic, OpenAI). Raw SMS and e-mail text is never returned; account numbers are the last four digits only. Payee names, notes, references and balances are returned.
 - Payee names and notes come from bank messages, so the server tells the model to treat them as data, not instructions. Writes are idempotent and only change the user's category, description and split.
 - Every tool call is logged (tool name and, for writes, the transaction id); arguments are not logged.
 - A label set here can be overwritten if the phone later re-sends a different label for the same event.
+
+## OAuth sign-in (Claude web/desktop, ChatGPT)
+Apps that cannot paste a token use OAuth 2.1 with PKCE, served by this backend:
+
+| Endpoint | Purpose |
+|---|---|
+| `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` | Discovery |
+| `POST /oauth/register` | The app registers itself (dynamic client registration); only https redirect addresses, or http on localhost |
+| `GET/POST /oauth/authorize` | The consent page: you sign in with your dashboard user name and password and choose whether the app may change transactions |
+| `POST /oauth/token` | Code and refresh-token exchange |
+
+- **You approve every connection.** The page shows the app's name and where you will be sent back; nothing is granted without your dashboard password (5 attempts per minute per IP).
+- **Read-only or read and write** is chosen per connection with the tick box. A read-only connection does not even see `label_transaction` or `split_transaction`.
+- **Tokens are signed, not stored**, so a Render restart does not sign you out. Access tokens last 1 hour, refresh tokens 30 days, authorization codes 5 minutes and work once.
+- **To disconnect everything**, change `MCP_ACCESS_TOKEN` (it derives the signing key) and redeploy. Every OAuth grant and the static token stop working.
+- It needs the dashboard login (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`) to be configured; otherwise OAuth stays off and only the static token works.
+- Render supplies the public address (`RENDER_EXTERNAL_URL`). Set `PUBLIC_BASE_URL` if you use a custom domain.
 
 ## Set up
 1. Create a token (PowerShell): `$b = New-Object byte[] 36; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) -replace '[+/=]',''`
@@ -39,14 +56,15 @@ Set `MCP_WRITES_ENABLED=false` to remove the two write tools.
 The Render free plan sleeps after 15 minutes without traffic and takes a minute or more to wake, so the first tool call after a pause can time out; retry it.
 
 ## Connecting clients
-Client support changes often; check each product's current MCP documentation. The server needs a client that can send a custom `Authorization` header.
+Client support changes often; check each product's current MCP documentation.
 
+- **Claude (web and desktop)**: Settings > Connectors > Add custom connector, enter `https://<service>.onrender.com/mcp`, then sign in on the page that opens.
+- **ChatGPT**: add a custom MCP connector (developer mode) with the same URL and choose OAuth.
 - **Claude Code**: `claude mcp add --transport http finance https://<service>.onrender.com/mcp --header "Authorization: Bearer <token>"`
 - **Gemini CLI**: in `~/.gemini/settings.json` add
   ```json
   { "mcpServers": { "finance": { "httpUrl": "https://<service>.onrender.com/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
   ```
 - **Grok / OpenAI / Anthropic APIs**: pass the URL as a remote MCP server tool with the bearer token as its authorization value.
-- **Claude web/desktop custom connectors and ChatGPT connectors** expect an OAuth sign-in rather than a pasted token. They need OAuth support in this server (planned next); until then use a client above, or a local bridge such as `npx mcp-remote https://<service>.onrender.com/mcp --header "Authorization: Bearer <token>"` in Claude Desktop's config.
 
-The Oracle VM Caddy template exposes only the phone paths and `/actuator/health`; add `/mcp` to its `@allowed` list if you serve the connector from there.
+The Oracle VM Caddy template exposes only the phone paths and `/actuator/health`; add `/mcp`, `/oauth/*` and `/.well-known/*` to its `@allowed` list if you serve the connector from there.

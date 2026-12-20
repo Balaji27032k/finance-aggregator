@@ -129,7 +129,8 @@ public class McpTools {
     private final Clock clock;
     private final JsonMapper mapper;
     private final boolean writesEnabled;
-    private final List<JsonNode> definitions;
+    private final List<JsonNode> allDefinitions;
+    private final List<JsonNode> readOnlyDefinitions;
 
     public McpTools(AdminDataController data, TransactionQueryService transactions, LabelService labels, ProfileService profiles,
                     RatesService rates, Clock clock, JsonMapper mapper, AppProperties properties) {
@@ -141,18 +142,20 @@ public class McpTools {
         this.clock = clock;
         this.mapper = mapper;
         this.writesEnabled = properties.mcp() == null || properties.mcp().writes();
-        this.definitions = TOOLS.stream().filter(t -> writesEnabled || !t.write()).map(t -> mapper.readTree(t.json())).toList();
+        this.allDefinitions = TOOLS.stream().filter(t -> writesEnabled || !t.write()).map(t -> mapper.readTree(t.json())).toList();
+        this.readOnlyDefinitions = TOOLS.stream().filter(t -> !t.write()).map(t -> mapper.readTree(t.json())).toList();
     }
 
-    public List<JsonNode> definitions() {
-        return definitions;
+    /** The tools this connection may see; write tools only when the server and the connection both allow changes. */
+    public List<JsonNode> definitions(boolean connectionMayWrite) {
+        return connectionMayWrite ? allDefinitions : readOnlyDefinitions;
     }
 
     /** Runs a tool and returns its result as JSON text. */
-    public String call(String name, JsonNode args) {
+    public String call(String name, JsonNode args, boolean connectionMayWrite) {
         Tool tool = TOOLS.stream().filter(t -> t.name().equals(name)).findFirst().orElseThrow(() -> new UnknownToolException(name));
-        if (tool.write() && !writesEnabled) {
-            throw new ToolException("Changing transactions is switched off on this server");
+        if (tool.write() && !(writesEnabled && connectionMayWrite)) {
+            throw new ToolException("Changing transactions is not allowed for this connection");
         }
         JsonNode a = args == null || args.isNull() ? mapper.createObjectNode() : args;
         if (!a.isObject()) {

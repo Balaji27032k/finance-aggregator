@@ -1,6 +1,8 @@
 package com.personal.finance.security;
 
 import com.personal.finance.common.Hashing;
+import com.personal.finance.oauth.OAuthTokens;
+import com.personal.finance.oauth.PublicUrl;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,18 +14,26 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.JsonNode;
 
-/** Authenticates "Authorization: Bearer <access token>" on /mcp only. With no token configured nobody gets in. */
+/**
+ * Authenticates "Authorization: Bearer ..." on /mcp only: either the static access token or an OAuth access token
+ * issued by this server. With no token configured nobody gets in.
+ */
 public class McpTokenFilter extends OncePerRequestFilter {
 
     public static final String PATH = "/mcp";
     private static final String BEARER = "Bearer ";
-    private static final int MAX_TOKEN_LENGTH = 256;
+    private static final int MAX_TOKEN_LENGTH = 4096;
 
     private final String accessToken;
+    private final OAuthTokens oauth;
+    private final PublicUrl publicUrl;
 
-    public McpTokenFilter(String accessToken) {
+    public McpTokenFilter(String accessToken, OAuthTokens oauth, PublicUrl publicUrl) {
         this.accessToken = accessToken;
+        this.oauth = oauth;
+        this.publicUrl = publicUrl;
     }
 
     @Override
@@ -37,11 +47,26 @@ public class McpTokenFilter extends OncePerRequestFilter {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (accessToken != null && header != null && header.startsWith(BEARER)) {
             String token = header.substring(BEARER.length()).trim();
-            if (!token.isEmpty() && token.length() <= MAX_TOKEN_LENGTH && Hashing.secretsMatch(token, accessToken)) {
-                SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                        new McpPrincipal(), null, List.of(new SimpleGrantedAuthority("ROLE_MCP"))));
+            if (!token.isEmpty() && token.length() <= MAX_TOKEN_LENGTH) {
+                Boolean writes = writesFor(token, request);
+                if (writes != null) {
+                    SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                            new McpPrincipal(writes), null, List.of(new SimpleGrantedAuthority("ROLE_MCP"))));
+                }
             }
         }
         chain.doFilter(request, response);
+    }
+
+    /** Null when the token is not valid; otherwise whether the connection may change transactions. */
+    private Boolean writesFor(String token, HttpServletRequest request) {
+        if (token.startsWith(OAuthTokens.PREFIX)) {
+            JsonNode claims = oauth.verify(token, OAuthTokens.ACCESS);
+            if (claims == null || !(publicUrl.base(request) + PATH).equals(OAuthTokens.text(claims, "aud"))) {
+                return null;
+            }
+            return claims.path("w").asBoolean(false);
+        }
+        return Hashing.secretsMatch(token, accessToken) ? Boolean.TRUE : null;
     }
 }

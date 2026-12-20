@@ -1,4 +1,5 @@
 package com.personal.finance.security;
 
-public record McpPrincipal() {
+/** The chatbot connection. [writes] is false for an OAuth grant where the owner left "allow changes" unticked. */
+public record McpPrincipal(boolean writes) {
 }

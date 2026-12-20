@@ -30,3 +30,5 @@ app:
     access-token: ${MCP_ACCESS_TOKEN:}
     # false leaves only the read-only tools.
     writes-enabled: ${MCP_WRITES_ENABLED:true}
+    # Public https address of this server, used in OAuth metadata. Render sets RENDER_EXTERNAL_URL itself.
+    public-url: ${PUBLIC_BASE_URL:${RENDER_EXTERNAL_URL:}}

@@ -46,7 +46,8 @@ class McpApiTest extends AdminTestBase {
     void onlyTheConfiguredTokenGetsIn() throws Exception {
         String ping = rpc("ping", "{}");
         mvc.perform(post("/mcp").contentType(MediaType.APPLICATION_JSON).content(ping))
-                .andExpect(status().isUnauthorized()).andExpect(header().string("WWW-Authenticate", "Bearer"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.startsWith("Bearer resource_metadata=\"http://localhost/.well-known/oauth-protected-resource\"")));
         mvc.perform(post("/mcp").header("Authorization", "Bearer wrong-token-wrong-token-wrong-token-1")
                         .contentType(MediaType.APPLICATION_JSON).content(ping))
                 .andExpect(status().isUnauthorized());
